@@ -32,21 +32,29 @@ import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.Work
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
@@ -61,11 +69,14 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -90,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.nebulatech.halo.R
+import com.nebulatech.halo.domain.VibrationPatterns
 import com.nebulatech.halo.ui.screens.add_location_alarm.widgets.FloatingActionButton
 import com.nebulatech.halo.ui.screens.add_location_alarm.widgets.SoundChip
 import com.nebulatech.halo.ui.viewmodel.AddAlarmViewModel
@@ -130,6 +142,14 @@ fun AddLocationAlarmScreen(
     val endTimeMinute by viewModel.endTimeMinute.collectAsState()
     val triggerType by viewModel.triggerType.collectAsState()
     val dwellTimeMinutes by viewModel.dwellTimeMinutes.collectAsState()
+    val notes by viewModel.notes.collectAsState()
+    val isRecurring by viewModel.isRecurring.collectAsState()
+    val headphonesOnly by viewModel.headphonesOnly.collectAsState()
+    val gradualVolume by viewModel.gradualVolume.collectAsState()
+    val vibrationEnabled by viewModel.vibrationEnabled.collectAsState()
+    val vibrationPattern by viewModel.vibrationPattern.collectAsState()
+    val volumeLevel by viewModel.volumeLevel.collectAsState()
+    val savedPlaces by viewModel.savedPlaces.collectAsState()
     val isEditMode = editingAlarmId != null
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -192,6 +212,47 @@ fun AddLocationAlarmScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
+                // Saved Places Quick Pick
+                if (savedPlaces.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.saved_places_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(savedPlaces.size) { index ->
+                            val place = savedPlaces[index]
+                            InputChip(
+                                selected = false,
+                                onClick = { viewModel.selectSavedPlace(place) },
+                                label = { Text(place.name) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.cd_delete_alarm),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable { viewModel.deleteSavedPlace(place) }
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
+
                 // Location Name Input
                 Text(
                     stringResource(R.string.location_name_label),
@@ -217,7 +278,55 @@ fun AddLocationAlarmScreen(
                     leadingIcon = {
                         Icon(Icons.AutoMirrored.Filled.Label, null, tint = MaterialTheme.colorScheme.primary)
                     },
+                    trailingIcon = {
+                        if (selectedLocation != null) {
+                            IconButton(
+                                onClick = {
+                                    viewModel.saveCurrentLocationAsPlace()
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(R.string.toast_saved_place),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BookmarkAdd,
+                                    contentDescription = stringResource(R.string.cd_save_place),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    },
                     placeholder = { Text(stringResource(R.string.location_name_hint)) },
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Notes / Arrival Checklist
+                Text(
+                    stringResource(R.string.notes_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { viewModel.updateNotes(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    leadingIcon = {
+                        Icon(Icons.Default.Notes, null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    placeholder = { Text(stringResource(R.string.notes_hint)) },
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -400,6 +509,43 @@ fun AddLocationAlarmScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // --- Schedule Section ---
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Repeat,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                stringResource(R.string.repeat_alarm_label),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                stringResource(
+                                    if (isRecurring || daysOfWeek.isNotEmpty()) R.string.repeat_alarm_on
+                                    else R.string.repeat_alarm_off
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = isRecurring || daysOfWeek.isNotEmpty(),
+                        onCheckedChange = { viewModel.updateIsRecurring(it) },
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Text(
                     stringResource(R.string.schedule_label),
                     style = MaterialTheme.typography.labelLarge,
@@ -645,7 +791,189 @@ fun AddLocationAlarmScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // --- Commuter & Audio Options ---
+                Text(
+                    stringResource(R.string.audio_commuter_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Headphones-Only Toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Headphones, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        stringResource(R.string.headphones_only_label),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        stringResource(R.string.headphones_only_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = headphonesOnly,
+                                onCheckedChange = { viewModel.updateHeadphonesOnly(it) }
+                            )
+                        }
+
+                        // Gradual Volume Ramp Toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.TrendingUp, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        stringResource(R.string.gradual_volume_label),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        stringResource(R.string.gradual_volume_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = gradualVolume,
+                                onCheckedChange = { viewModel.updateGradualVolume(it) }
+                            )
+                        }
+
+                        // Volume Slider
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.VolumeUp, null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        stringResource(R.string.volume_level_label),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = if (volumeLevel == 0) {
+                                        stringResource(R.string.volume_vibrate_only)
+                                    } else {
+                                        "$volumeLevel%"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Slider(
+                                value = volumeLevel.toFloat(),
+                                onValueChange = { viewModel.updateVolumeLevel(it.toInt()) },
+                                valueRange = 0f..100f
+                            )
+                        }
+
+                        // Vibration Toggle & Pattern
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Vibration, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    stringResource(R.string.vibration_enabled_label),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Switch(
+                                checked = vibrationEnabled,
+                                onCheckedChange = { viewModel.updateVibrationEnabled(it) }
+                            )
+                        }
+
+                        if (vibrationEnabled) {
+                            androidx.compose.foundation.lazy.LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(VibrationPatterns.allPatterns.size) { index ->
+                                    val pattern = VibrationPatterns.allPatterns[index]
+                                    val label = when (pattern) {
+                                        VibrationPatterns.GENTLE -> stringResource(R.string.vib_gentle)
+                                        VibrationPatterns.URGENT -> stringResource(R.string.vib_urgent)
+                                        VibrationPatterns.HEARTBEAT -> stringResource(R.string.vib_heartbeat)
+                                        else -> stringResource(R.string.vib_default)
+                                    }
+                                    FilterChip(
+                                        selected = vibrationPattern == pattern,
+                                        onClick = { viewModel.updateVibrationPattern(pattern) },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Test & Save Buttons
+                OutlinedButton(
+                    onClick = { viewModel.testCurrentAlarm() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(25.dp),
+                ) {
+                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.test_alarm_btn),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Save Button
                 Button(

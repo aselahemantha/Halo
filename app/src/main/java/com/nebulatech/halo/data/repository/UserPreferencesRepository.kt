@@ -25,6 +25,8 @@ class UserPreferencesRepository @Inject constructor(
     private val LAST_PROMPTED_VERSION_KEY = androidx.datastore.preferences.core.intPreferencesKey("last_prompted_version")
     private val DYNAMIC_COLOR_KEY = androidx.datastore.preferences.core.booleanPreferencesKey("is_dynamic_color")
     private val SNOOZE_DURATION_KEY = androidx.datastore.preferences.core.intPreferencesKey("snooze_duration")
+    private val ALL_PAUSED_KEY = androidx.datastore.preferences.core.booleanPreferencesKey("all_alarms_paused")
+    private val TRAVEL_MODE_KEY = stringPreferencesKey("travel_mode")
 
     val appTheme: Flow<AppTheme> = context.dataStore.data
         .map { preferences ->
@@ -44,6 +46,21 @@ class UserPreferencesRepository @Inject constructor(
     val snoozeDuration: Flow<Int> = context.dataStore.data
         .map { preferences ->
             preferences[SNOOZE_DURATION_KEY] ?: 5
+        }
+
+    val isAllPaused: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[ALL_PAUSED_KEY] ?: false
+        }
+
+    val travelMode: Flow<TravelMode> = context.dataStore.data
+        .map { preferences ->
+            val modeName = preferences[TRAVEL_MODE_KEY] ?: TravelMode.WALK.name
+            try {
+                TravelMode.valueOf(modeName)
+            } catch (_: IllegalArgumentException) {
+                TravelMode.WALK
+            }
         }
 
     val alarmSound: Flow<Pair<String, String>> = context.dataStore.data
@@ -99,10 +116,28 @@ class UserPreferencesRepository @Inject constructor(
             preferences[SNOOZE_DURATION_KEY] = minutes
         }
     }
+
+    suspend fun setAllPaused(paused: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[ALL_PAUSED_KEY] = paused
+        }
+    }
+
+    suspend fun setTravelMode(mode: TravelMode) {
+        context.dataStore.edit { preferences ->
+            preferences[TRAVEL_MODE_KEY] = mode.name
+        }
+    }
 }
 
 enum class AppTheme {
     LIGHT,
     DARK,
     SYSTEM
+}
+
+enum class TravelMode(val metersPerMinute: Float) {
+    WALK(83.33f),
+    TRANSIT(416.67f),
+    DRIVE(666.67f)
 }

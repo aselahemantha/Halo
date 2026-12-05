@@ -2,7 +2,9 @@ package com.nebulatech.halo.ui.screens.home
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +26,17 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAlarm
 import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.DirectionsTransit
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SsidChart
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,6 +61,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,7 +78,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.nebulatech.halo.R
+import com.nebulatech.halo.data.repository.TravelMode
+import com.nebulatech.halo.domain.HealthIssueType
 import com.nebulatech.halo.domain.model.Alarm
 import com.nebulatech.halo.ui.components.MapPreviewCard
 import com.nebulatech.halo.ui.components.BottomNavBar
@@ -105,6 +119,21 @@ fun HomeScreen(
     val currentAddress by viewModel.currentAddress.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
+    val isAllPaused by viewModel.isAllPaused.collectAsState()
+    val travelMode by viewModel.travelMode.collectAsState()
+    val healthStatus by viewModel.healthStatus.collectAsState()
+    val geofenceError by viewModel.geofenceError.collectAsState()
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshHealthStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Permission Handling
     var showPermissionDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -185,6 +214,15 @@ fun HomeScreen(
                 navigationIcon = {
                 },
                 actions = {
+                    IconButton(onClick = { viewModel.togglePauseAll() }) {
+                        Icon(
+                            imageVector = if (isAllPaused) Icons.Default.PlayCircle else Icons.Default.PauseCircle,
+                            contentDescription = stringResource(
+                                if (isAllPaused) R.string.resume_all_btn else R.string.pause_all_btn
+                            ),
+                            tint = if (isAllPaused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 },
                 colors =
                     TopAppBarDefaults.topAppBarColors(
@@ -225,6 +263,139 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            // Pause All / Vacation Mode Banner
+            if (isAllPaused) {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.togglePauseAll() },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PauseCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.paused_banner_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.paused_banner_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { viewModel.togglePauseAll() }) {
+                                Text(
+                                    text = stringResource(R.string.resume_all_btn),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Geofence Health / Error Banner
+            if (healthStatus.issues.isNotEmpty() || geofenceError != null) {
+                item {
+                    val primaryIssue = healthStatus.issues.firstOrNull()
+                    val bannerMessage = geofenceError ?: when (primaryIssue) {
+                        HealthIssueType.LOCATION_SERVICES_OFF -> stringResource(R.string.health_location_off)
+                        HealthIssueType.POWER_SAVER_ON -> stringResource(R.string.health_power_saver)
+                        HealthIssueType.BATTERY_OPTIMIZED -> stringResource(R.string.health_battery_opt)
+                        HealthIssueType.MISSING_BACKGROUND_LOCATION -> stringResource(R.string.health_bg_location)
+                        HealthIssueType.MISSING_NOTIFICATIONS -> stringResource(R.string.health_notifications)
+                        null -> ""
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                text = bannerMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (geofenceError != null) {
+                                IconButton(onClick = { viewModel.dismissGeofenceError() }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.close_btn),
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    )
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        val settingsIntent = when (primaryIssue) {
+                                            HealthIssueType.LOCATION_SERVICES_OFF ->
+                                                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                            HealthIssueType.POWER_SAVER_ON ->
+                                                Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+                                            HealthIssueType.BATTERY_OPTIMIZED ->
+                                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                                    data = Uri.parse("package:${context.packageName}")
+                                                }
+                                            HealthIssueType.MISSING_NOTIFICATIONS ->
+                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                                }
+                                            else ->
+                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                    data = Uri.fromParts("package", context.packageName, null)
+                                                }
+                                        }
+                                        context.startActivity(settingsIntent)
+                                    }
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.health_fix_btn),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Current Status Section
             item {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -330,6 +501,28 @@ fun HomeScreen(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val travelModes = listOf(
+                            Triple(TravelMode.WALK, R.string.travel_mode_walk, Icons.Default.DirectionsWalk),
+                            Triple(TravelMode.TRANSIT, R.string.travel_mode_transit, Icons.Default.DirectionsTransit),
+                            Triple(TravelMode.DRIVE, R.string.travel_mode_drive, Icons.Default.DirectionsCar),
+                        )
+                        items(travelModes.size) { idx ->
+                            val (mode, labelRes, icon) = travelModes[idx]
+                            FilterChip(
+                                selected = travelMode == mode,
+                                onClick = { viewModel.updateTravelMode(mode) },
+                                leadingIcon = {
+                                    Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -338,8 +531,10 @@ fun HomeScreen(
                 AlarmItem(
                     alarm = alarm,
                     currentLocation = currentLocation,
+                    travelMode = travelMode,
                     onToggle = { isEnabled -> viewModel.toggleAlarm(alarm, isEnabled) },
                     onEdit = { onNavigateToEditAlarm(alarm.id) },
+                    onDuplicate = { viewModel.duplicateAlarm(alarm) },
                     onDelete = { viewModel.deleteAlarm(alarm) },
                 )
             }

@@ -10,6 +10,7 @@ class AlarmScheduleEvaluatorTest {
 
     private fun sampleAlarm(
         daysOfWeek: List<Int> = emptyList(),
+        isRecurring: Boolean = false,
         startHour: Int? = null,
         startMinute: Int? = null,
         endHour: Int? = null,
@@ -21,6 +22,7 @@ class AlarmScheduleEvaluatorTest {
         radius = 500.0,
         name = "Test Alarm",
         daysOfWeek = daysOfWeek,
+        isRecurring = isRecurring,
         startTimeHour = startHour,
         startTimeMinute = startMinute,
         endTimeHour = endHour,
@@ -75,7 +77,8 @@ class AlarmScheduleEvaluatorTest {
 
     @Test
     fun `shouldDisableAfterTrigger returns true for one-time alarms and false for recurring alarms`() {
-        assertTrue(AlarmScheduleEvaluator.shouldDisableAfterTrigger(sampleAlarm(daysOfWeek = emptyList())))
+        assertTrue(AlarmScheduleEvaluator.shouldDisableAfterTrigger(sampleAlarm(daysOfWeek = emptyList(), isRecurring = false)))
         assertFalse(AlarmScheduleEvaluator.shouldDisableAfterTrigger(sampleAlarm(daysOfWeek = listOf(Calendar.MONDAY))))
+        assertFalse(AlarmScheduleEvaluator.shouldDisableAfterTrigger(sampleAlarm(daysOfWeek = emptyList(), isRecurring = true)))
     }
 }

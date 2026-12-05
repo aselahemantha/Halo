@@ -3,23 +3,24 @@ package com.nebulatech.halo.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nebulatech.halo.R
+import com.nebulatech.halo.data.repository.TravelMode
+import com.nebulatech.halo.data.repository.UserPreferencesRepository
+import com.nebulatech.halo.domain.GeofenceHealthChecker
+import com.nebulatech.halo.domain.GeofenceHealthStatus
 import com.nebulatech.halo.domain.GeofenceManager
 import com.nebulatech.halo.domain.model.Alarm
 import com.nebulatech.halo.domain.repository.AlarmRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.nebulatech.halo.BuildConfig
-import com.nebulatech.halo.data.repository.UserPreferencesRepository
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 
 enum class AlarmFilter {
     ALL,
@@ -48,6 +49,7 @@ class HomeViewModel
         private val geofenceManager: GeofenceManager,
         private val fusedLocationClient: com.google.android.gms.location.FusedLocationProviderClient,
         private val userPreferencesRepository: UserPreferencesRepository,
+        private val healthChecker: GeofenceHealthChecker,
         @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     ) : ViewModel() {
         private val _currentLocation = kotlinx.coroutines.flow.MutableStateFlow<com.google.android.gms.maps.model.LatLng?>(null)
@@ -60,6 +62,25 @@ class HomeViewModel
         
         private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
         val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
+
+        val isAllPaused: StateFlow<Boolean> =
+            userPreferencesRepository.isAllPaused.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false,
+            )
+
+        val travelMode: StateFlow<TravelMode> =
+            userPreferencesRepository.travelMode.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = TravelMode.WALK,
+            )
+
+        private val _healthStatus = MutableStateFlow(healthChecker.check())
+        val healthStatus: StateFlow<GeofenceHealthStatus> = _healthStatus.asStateFlow()
+
+        val geofenceError: StateFlow<String?> = geofenceManager.lastError
 
         private val _currentAddress = kotlinx.coroutines.flow.MutableStateFlow(context.getString(R.string.locating_address))
         val currentAddress: StateFlow<String> =
@@ -214,9 +235,56 @@ class HomeViewModel
                 repository.updateAlarm(updatedAlarm)
 
                 if (isEnabled) {
-                    geofenceManager.addGeofence(updatedAlarm)
+                    if (!userPreferencesRepository.isAllPaused.first()) {
+                        geofenceManager.addGeofenceSafely(updatedAlarm)
+                    }
                 } else {
-                    geofenceManager.removeGeofence(updatedAlarm.id)
+                    try {
+                        geofenceManager.removeGeofence(updatedAlarm.id)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+
+        fun togglePauseAll() {
+            viewModelScope.launch {
+                val newPaused = !userPreferencesRepository.isAllPaused.first()
+                userPreferencesRepository.setAllPaused(newPaused)
+                val activeAlarms = repository.getActiveAlarms().first()
+                if (newPaused) {
+                    geofenceManager.pauseAllGeofences(activeAlarms)
+                } else {
+                    geofenceManager.resumeAllGeofences(activeAlarms)
+                }
+            }
+        }
+
+        fun updateTravelMode(mode: TravelMode) {
+            viewModelScope.launch {
+                userPreferencesRepository.setTravelMode(mode)
+            }
+        }
+
+        fun refreshHealthStatus() {
+            _healthStatus.value = healthChecker.check()
+        }
+
+        fun dismissGeofenceError() {
+            geofenceManager.clearError()
+        }
+
+        fun duplicateAlarm(alarm: Alarm) {
+            viewModelScope.launch {
+                val copy = alarm.copy(
+                    id = 0,
+                    name = "${alarm.name} (Copy)",
+                    isEnabled = true,
+                    createdDate = System.currentTimeMillis(),
+                )
+                val newId = repository.insertAlarm(copy)
+                if (!userPreferencesRepository.isAllPaused.first()) {
+                    geofenceManager.addGeofenceSafely(copy.copy(id = newId))
                 }
             }
         }
@@ -224,7 +292,10 @@ class HomeViewModel
         fun deleteAlarm(alarm: Alarm) {
             viewModelScope.launch {
                 repository.deleteAlarm(alarm)
-                geofenceManager.removeGeofence(alarm.id)
+                try {
+                    geofenceManager.removeGeofence(alarm.id)
+                } catch (_: Exception) {
+                }
             }
         }
 

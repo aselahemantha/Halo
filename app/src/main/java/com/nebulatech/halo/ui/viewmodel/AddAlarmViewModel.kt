@@ -3,17 +3,22 @@ package com.nebulatech.halo.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nebulatech.halo.domain.GeofenceManager
+import com.nebulatech.halo.domain.TestAlarmPreviewHolder
+import com.nebulatech.halo.domain.VibrationPatterns
 import com.nebulatech.halo.domain.model.Alarm
+import com.nebulatech.halo.domain.model.SavedPlace
 import com.nebulatech.halo.domain.repository.AlarmRepository
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.libraries.places.api.model.AutocompleteSessionToken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.nebulatech.halo.R
@@ -25,6 +30,7 @@ class AddAlarmViewModel @Inject constructor(
     private val userPreferencesRepository: com.nebulatech.halo.data.repository.UserPreferencesRepository,
     private val fusedLocationClient: com.google.android.gms.location.FusedLocationProviderClient,
     private val placesClient: com.google.android.libraries.places.api.net.PlacesClient,
+    private val testAlarmPreviewHolder: TestAlarmPreviewHolder,
     savedStateHandle: androidx.lifecycle.SavedStateHandle,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context
 ) : ViewModel() {
@@ -72,6 +78,34 @@ class AddAlarmViewModel @Inject constructor(
 
     private val _dwellTimeMinutes = MutableStateFlow<Int?>(null)
     val dwellTimeMinutes: StateFlow<Int?> = _dwellTimeMinutes.asStateFlow()
+
+    private val _notes = MutableStateFlow("")
+    val notes: StateFlow<String> = _notes.asStateFlow()
+
+    private val _isRecurring = MutableStateFlow(false)
+    val isRecurring: StateFlow<Boolean> = _isRecurring.asStateFlow()
+
+    private val _headphonesOnly = MutableStateFlow(false)
+    val headphonesOnly: StateFlow<Boolean> = _headphonesOnly.asStateFlow()
+
+    private val _gradualVolume = MutableStateFlow(false)
+    val gradualVolume: StateFlow<Boolean> = _gradualVolume.asStateFlow()
+
+    private val _vibrationEnabled = MutableStateFlow(true)
+    val vibrationEnabled: StateFlow<Boolean> = _vibrationEnabled.asStateFlow()
+
+    private val _vibrationPattern = MutableStateFlow(VibrationPatterns.DEFAULT)
+    val vibrationPattern: StateFlow<String> = _vibrationPattern.asStateFlow()
+
+    private val _volumeLevel = MutableStateFlow(100)
+    val volumeLevel: StateFlow<Int> = _volumeLevel.asStateFlow()
+
+    val savedPlaces: StateFlow<List<SavedPlace>> = repository.getSavedPlaces()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -164,6 +198,13 @@ class AddAlarmViewModel @Inject constructor(
                 _endTimeMinute.value = alarm.endTimeMinute
                 _triggerType.value = alarm.triggerType
                 _dwellTimeMinutes.value = alarm.dwellTimeMinutes
+                _notes.value = alarm.notes
+                _isRecurring.value = alarm.isRecurring || alarm.daysOfWeek.isNotEmpty()
+                _headphonesOnly.value = alarm.headphonesOnly
+                _gradualVolume.value = alarm.gradualVolume
+                _vibrationEnabled.value = alarm.vibrationEnabled
+                _vibrationPattern.value = alarm.vibrationPattern
+                _volumeLevel.value = alarm.volumeLevel
             }
         }
     }
@@ -178,8 +219,112 @@ class AddAlarmViewModel @Inject constructor(
             currentDays.remove(day)
         } else {
             currentDays.add(day)
+            _isRecurring.value = true
         }
         _daysOfWeek.value = currentDays.sorted()
+    }
+
+    fun updateNotes(newNotes: String) {
+        _notes.value = newNotes
+    }
+
+    fun updateIsRecurring(recurring: Boolean) {
+        _isRecurring.value = recurring
+    }
+
+    fun updateHeadphonesOnly(enabled: Boolean) {
+        _headphonesOnly.value = enabled
+    }
+
+    fun updateGradualVolume(enabled: Boolean) {
+        _gradualVolume.value = enabled
+    }
+
+    fun updateVibrationEnabled(enabled: Boolean) {
+        _vibrationEnabled.value = enabled
+    }
+
+    fun updateVibrationPattern(pattern: String) {
+        _vibrationPattern.value = pattern
+    }
+
+    fun updateVolumeLevel(level: Int) {
+        _volumeLevel.value = level.coerceIn(0, 100)
+    }
+
+    fun saveCurrentLocationAsPlace() {
+        val location = _selectedLocation.value ?: return
+        val name = _locationName.value.ifBlank { context.getString(R.string.default_alarm_name) }
+        viewModelScope.launch {
+            repository.insertSavedPlace(
+                SavedPlace(
+                    name = name,
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    category = _category.value
+                )
+            )
+        }
+    }
+
+    fun selectSavedPlace(place: SavedPlace) {
+        _selectedLocation.value = LatLng(place.latitude, place.longitude)
+        _locationName.value = place.name
+        _category.value = place.category
+        _searchSuggestions.value = emptyList()
+    }
+
+    fun deleteSavedPlace(place: SavedPlace) {
+        viewModelScope.launch {
+            repository.deleteSavedPlace(place)
+        }
+    }
+
+    fun testCurrentAlarm() {
+        val location = _selectedLocation.value ?: LatLng(0.0, 0.0)
+        val preview = buildAlarmFromState(
+            id = _editingAlarmId.value ?: 0L,
+            location = location,
+            name = _locationName.value.ifBlank { context.getString(R.string.default_alarm_name) }
+        )
+        testAlarmPreviewHolder.previewAlarm = preview
+        val intent = android.content.Intent(context, com.nebulatech.halo.services.LocationForegroundService::class.java).apply {
+            action = com.nebulatech.halo.services.LocationForegroundService.ACTION_TEST_ALARM
+            putExtra(
+                com.nebulatech.halo.services.LocationForegroundService.EXTRA_ALARM_ID,
+                if (preview.id > 0L) preview.id.toString() else "preview"
+            )
+        }
+        context.startForegroundService(intent)
+    }
+
+    private fun buildAlarmFromState(id: Long, location: LatLng, name: String): Alarm {
+        return Alarm(
+            id = id,
+            latitude = location.latitude,
+            longitude = location.longitude,
+            radius = _radius.value,
+            name = name,
+            isEnabled = true,
+            createdDate = editingCreatedDate ?: System.currentTimeMillis(),
+            soundUri = _alertSoundUri.value,
+            soundTitle = _alertSound.value,
+            category = _category.value,
+            daysOfWeek = _daysOfWeek.value,
+            startTimeHour = _startTimeHour.value,
+            startTimeMinute = _startTimeMinute.value,
+            endTimeHour = _endTimeHour.value,
+            endTimeMinute = _endTimeMinute.value,
+            triggerType = _triggerType.value,
+            dwellTimeMinutes = _dwellTimeMinutes.value,
+            notes = _notes.value,
+            isRecurring = _isRecurring.value,
+            headphonesOnly = _headphonesOnly.value,
+            gradualVolume = _gradualVolume.value,
+            vibrationEnabled = _vibrationEnabled.value,
+            vibrationPattern = _vibrationPattern.value,
+            volumeLevel = _volumeLevel.value
+        )
     }
 
     fun updateTimeWindow(startHour: Int?, startMinute: Int?, endHour: Int?, endMinute: Int?) {
@@ -338,43 +483,22 @@ class AddAlarmViewModel @Inject constructor(
     fun saveAlarm(onSuccess: () -> Unit) {
         val location = _selectedLocation.value ?: return
         val name = _locationName.value.ifBlank { context.getString(R.string.default_alarm_name) }
-        
+
         viewModelScope.launch {
             val isEdit = _editingAlarmId.value != null
             val alarmId = _editingAlarmId.value ?: 0L
-            val alarm = Alarm(
-                id = alarmId,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                radius = _radius.value,
-                name = name,
-                isEnabled = true,
-                createdDate = editingCreatedDate ?: System.currentTimeMillis(),
-                soundUri = _alertSoundUri.value,
-                soundTitle = _alertSound.value,
-                category = _category.value,
-                daysOfWeek = _daysOfWeek.value,
-                startTimeHour = _startTimeHour.value,
-                startTimeMinute = _startTimeMinute.value,
-                endTimeHour = _endTimeHour.value,
-                endTimeMinute = _endTimeMinute.value,
-                triggerType = _triggerType.value,
-                dwellTimeMinutes = _dwellTimeMinutes.value
-            )
-            
+            val alarm = buildAlarmFromState(alarmId, location, name)
+            val isPaused = userPreferencesRepository.isAllPaused.first()
+
             if (isEdit) {
                 repository.updateAlarm(alarm)
-                try {
-                    geofenceManager.addGeofence(alarm)
-                } catch (e: Exception) {
-                    e.printStackTrace()
+                if (!isPaused) {
+                    geofenceManager.addGeofenceSafely(alarm)
                 }
             } else {
                 val newId = repository.insertAlarm(alarm)
-                try {
-                    geofenceManager.addGeofence(alarm.copy(id = newId))
-                } catch (e: Exception) {
-                    e.printStackTrace()
+                if (!isPaused) {
+                    geofenceManager.addGeofenceSafely(alarm.copy(id = newId))
                 }
             }
 

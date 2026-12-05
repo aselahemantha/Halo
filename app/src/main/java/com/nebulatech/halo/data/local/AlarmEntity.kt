@@ -22,5 +22,12 @@ data class AlarmEntity(
     val endTimeHour: Int? = null,
     val endTimeMinute: Int? = null,
     val triggerType: String = "ENTER",
-    val dwellTimeMinutes: Int? = null
+    val dwellTimeMinutes: Int? = null,
+    val notes: String = "",
+    val isRecurring: Boolean = false,
+    val headphonesOnly: Boolean = false,
+    val gradualVolume: Boolean = false,
+    val vibrationEnabled: Boolean = true,
+    val vibrationPattern: String = "DEFAULT",
+    val volumeLevel: Int = 100
 )

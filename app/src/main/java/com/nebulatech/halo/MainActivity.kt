@@ -142,7 +142,12 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        if (data != null && data.scheme == "halo" && data.host == "alarm") {
+        val isSharedAlarmDeepLink = data != null && (
+            (data.scheme == "halo" && data.host == "alarm") ||
+                (data.scheme == "https" && data.host == "aselahemantha.github.io" && data.path?.startsWith("/Halo/alarm") == true)
+            )
+
+        if (isSharedAlarmDeepLink && data != null) {
             val name = data.getQueryParameter("name") ?: ""
             val lat = data.getQueryParameter("lat")?.toDoubleOrNull()
             val lng = data.getQueryParameter("lng")?.toDoubleOrNull()

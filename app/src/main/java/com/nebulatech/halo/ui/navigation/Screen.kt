@@ -2,6 +2,7 @@ package com.nebulatech.halo.ui.navigation
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
+    object AlarmsMap : Screen("alarms_map")
     object AddAlarm : Screen(
         "add_alarm?shared_name={shared_name}&shared_lat={shared_lat}&shared_lng={shared_lng}&shared_radius={shared_radius}&shared_category={shared_category}"
     ) {

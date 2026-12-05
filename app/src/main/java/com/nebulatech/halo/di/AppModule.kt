@@ -46,8 +46,18 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAlarmRepository(dao: AlarmDao, historyDao: com.nebulatech.halo.data.local.AlarmHistoryDao): AlarmRepository {
-        return AlarmRepositoryImpl(dao, historyDao)
+    fun provideSavedPlaceDao(db: AlarmDatabase): com.nebulatech.halo.data.local.SavedPlaceDao {
+        return db.savedPlaceDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAlarmRepository(
+        dao: AlarmDao,
+        historyDao: com.nebulatech.halo.data.local.AlarmHistoryDao,
+        savedPlaceDao: com.nebulatech.halo.data.local.SavedPlaceDao
+    ): AlarmRepository {
+        return AlarmRepositoryImpl(dao, historyDao, savedPlaceDao)
     }
 
     @Provides

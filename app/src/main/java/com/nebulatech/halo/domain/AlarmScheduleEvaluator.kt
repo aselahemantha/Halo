@@ -46,8 +46,9 @@ object AlarmScheduleEvaluator {
     }
 
     /**
-     * Recurring alarms (those with at least one scheduled day of week) stay enabled with
-     * their geofence registered; one-time alarms disable themselves after firing.
+     * Recurring alarms (explicitly flagged recurring or with scheduled days of week) stay enabled
+     * with their geofence registered; one-time alarms disable themselves after firing.
      */
-    fun shouldDisableAfterTrigger(alarm: Alarm): Boolean = alarm.daysOfWeek.isEmpty()
+    fun shouldDisableAfterTrigger(alarm: Alarm): Boolean =
+        !(alarm.isRecurring || alarm.daysOfWeek.isNotEmpty())
 }

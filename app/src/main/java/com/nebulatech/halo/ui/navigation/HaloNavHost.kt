@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.nebulatech.halo.ui.screens.add_location_alarm.AddLocationAlarmScreen
 import com.nebulatech.halo.ui.screens.alarm_trigger.AlarmTriggerScreen
+import com.nebulatech.halo.ui.screens.alarms_map.AlarmsMapScreen
 import com.nebulatech.halo.ui.screens.home.HomeScreen
 import com.nebulatech.halo.ui.screens.settings.SettingsScreen
 import com.nebulatech.halo.ui.screens.walkthrough.WalkthroughScreen
@@ -62,6 +63,13 @@ fun HaloNavHost(
                 onNavigateToEditAlarm = { alarmId -> navController.navigate(Screen.EditAlarm.createRoute(alarmId)) },
                 onNavigateToHistory = { navController.navigate(Screen.AlarmHistory.route) },
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                navController = navController
+            )
+        }
+        composable(Screen.AlarmsMap.route) {
+            AlarmsMapScreen(
+                onNavigateToEditAlarm = { alarmId -> navController.navigate(Screen.EditAlarm.createRoute(alarmId)) },
+                onNavigateToAddAlarm = { navController.navigate(Screen.AddAlarm.BASE_ROUTE) },
                 navController = navController
             )
         }

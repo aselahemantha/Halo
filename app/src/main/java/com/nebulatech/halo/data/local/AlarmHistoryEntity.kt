@@ -11,5 +11,7 @@ data class AlarmHistoryEntity(
     val alarmName: String,
     val triggerTime: Long,
     val latitude: Double,
-    val longitude: Double
+    val longitude: Double,
+    val triggerType: String = "ENTER",
+    val radius: Double = 800.0
 )

@@ -1,5 +1,6 @@
 package com.nebulatech.halo.ui.screens.home.widgets
 
+import android.content.Intent
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -34,17 +36,16 @@ import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nebulatech.halo.R
+import com.nebulatech.halo.data.repository.TravelMode
+import com.nebulatech.halo.domain.EtaCalculator
 import com.nebulatech.halo.domain.model.Alarm
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -82,11 +85,14 @@ enum class DragValue {
 fun AlarmItem(
     alarm: Alarm,
     currentLocation: com.google.android.gms.maps.model.LatLng?,
+    travelMode: TravelMode = TravelMode.WALK,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
+    onDuplicate: () -> Unit = {},
     onDelete: () -> Unit,
 ) {
     var showShareDialog by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -305,12 +311,62 @@ fun AlarmItem(
                         }
                     }
 
-                    IconButton(onClick = onEdit) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.cd_edit_alarm),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = stringResource(R.string.cd_alarm_options),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_edit)) },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onEdit()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_duplicate)) },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onDuplicate()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_share)) },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showShareDialog = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(R.string.menu_delete),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onDelete()
+                                },
+                            )
+                        }
                     }
 
                     Switch(
@@ -341,14 +397,9 @@ fun AlarmItem(
                         results,
                     )
                     val distanceMeters = results[0]
-                    val distanceStr =
-                        if (distanceMeters > 1000) {
-                            String.format(java.util.Locale.US, "%.1f km", distanceMeters / 1000)
-                        } else {
-                            stringResource(R.string.eta_m_format, distanceMeters.toInt())
-                        }
+                    val distanceStr = EtaCalculator.formatDistance(distanceMeters)
 
-                    val etaMinutes = (distanceMeters / 83.33f).toInt()
+                    val etaMinutes = EtaCalculator.estimateMinutes(distanceMeters, travelMode)
                     val etaStr =
                         if (etaMinutes > 60) {
                             stringResource(R.string.eta_hours_mins, etaMinutes / 60, etaMinutes % 60)
@@ -358,6 +409,12 @@ fun AlarmItem(
                             stringResource(R.string.eta_less_than_min)
                         }
 
+                    val etaLabel = when (travelMode) {
+                        TravelMode.WALK -> stringResource(R.string.eta_walk_format, distanceStr, etaStr)
+                        TravelMode.TRANSIT -> stringResource(R.string.eta_transit_format, distanceStr, etaStr)
+                        TravelMode.DRIVE -> stringResource(R.string.eta_drive_format, distanceStr, etaStr)
+                    }
+
                     Box(
                         modifier =
                             Modifier
@@ -365,7 +422,7 @@ fun AlarmItem(
                                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.eta_walk_format, distanceStr, etaStr),
+                            text = etaLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
@@ -376,7 +433,7 @@ fun AlarmItem(
         }
 
         if (showShareDialog) {
-            val shareLink = "halo://alarm?name=${android.net.Uri.encode(
+            val shareLink = "https://aselahemantha.github.io/Halo/alarm/?name=${android.net.Uri.encode(
                 alarm.name,
             )}&lat=${alarm.latitude}&lng=${alarm.longitude}&radius=${alarm.radius}&category=${android.net.Uri.encode(alarm.category)}"
             val qrBitmap =
@@ -420,20 +477,40 @@ fun AlarmItem(
                     }
                 },
                 confirmButton = {
-                    TextButton(
-                        onClick = {
-                            clipboardManager.setText(AnnotatedString(shareLink))
-                            android.widget.Toast
-                                .makeText(
-                                    context,
-                                    context.getString(R.string.toast_link_copied),
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                        },
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.copy_link_btn), fontWeight = FontWeight.Bold)
+                    Row {
+                        TextButton(
+                            onClick = {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        context.getString(R.string.share_alarm_message, alarm.name, shareLink)
+                                    )
+                                }
+                                context.startActivity(
+                                    Intent.createChooser(sendIntent, context.getString(R.string.share_alarm_title))
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.menu_share), fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(shareLink))
+                                android.widget.Toast
+                                    .makeText(
+                                        context,
+                                        context.getString(R.string.toast_link_copied),
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                            },
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.copy_link_btn), fontWeight = FontWeight.Bold)
+                        }
                     }
                 },
                 dismissButton = {

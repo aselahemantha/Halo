@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nebulatech.halo.data.repository.UserPreferencesRepository
+import com.nebulatech.halo.domain.TestAlarmPreviewHolder
 import com.nebulatech.halo.domain.model.Alarm
 import com.nebulatech.halo.domain.repository.AlarmRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,6 +20,7 @@ import javax.inject.Inject
 class AlarmTriggerViewModel @Inject constructor(
     private val repository: AlarmRepository,
     userPreferencesRepository: UserPreferencesRepository,
+    private val testAlarmPreviewHolder: TestAlarmPreviewHolder,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -34,6 +36,10 @@ class AlarmTriggerViewModel @Inject constructor(
 
     fun loadAlarm(alarmId: String) {
         viewModelScope.launch {
+            if (alarmId == "preview") {
+                _alarm.value = testAlarmPreviewHolder.previewAlarm
+                return@launch
+            }
             val id = alarmId.toLongOrNull() ?: return@launch
             _alarm.value = repository.getAlarmById(id)
         }

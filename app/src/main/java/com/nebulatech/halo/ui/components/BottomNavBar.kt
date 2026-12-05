@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ sealed class BottomBarItem(
     val icon: ImageVector
 ) {
     object Home : BottomBarItem(Screen.Home.route, R.string.nav_home, Icons.Default.Home)
+    object Map : BottomBarItem(Screen.AlarmsMap.route, R.string.nav_map, Icons.Default.Map)
     object History : BottomBarItem(Screen.AlarmHistory.route, R.string.nav_history, Icons.AutoMirrored.Filled.List)
     object Settings : BottomBarItem(Screen.Settings.route, R.string.nav_settings, Icons.Default.Settings)
 }
@@ -39,6 +41,7 @@ fun BottomNavBar(
 ) {
     val items = listOf(
         BottomBarItem.Home,
+        BottomBarItem.Map,
         BottomBarItem.History,
         BottomBarItem.Settings
     )

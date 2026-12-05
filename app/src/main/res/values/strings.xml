@@ -197,4 +197,70 @@
     <string name="battery_impact_high">High</string>
 
     <string name="cd_edit_alarm">Edit Alarm</string>
+
+    <!-- Navigation & Map Screen -->
+    <string name="nav_map">Map</string>
+    <string name="map_filter_all">All (%1$d)</string>
+    <string name="map_filter_active">Active (%1$d)</string>
+    <string name="map_cluster_count">%1$d alarms</string>
+
+    <!-- Quick Settings Tile & Pause All -->
+    <string name="qs_tile_label">Halo Alarms</string>
+    <string name="qs_tile_paused">Paused</string>
+    <string name="qs_tile_monitoring">Monitoring</string>
+    <string name="pause_all_btn">Pause All</string>
+    <string name="resume_all_btn">Resume</string>
+    <string name="paused_banner_title">All Alarms Paused</string>
+    <string name="paused_banner_desc">Geofences are paused in Vacation Mode.</string>
+
+    <!-- Geofence Health Banner -->
+    <string name="health_location_off">Location Services are turned off. Geofences cannot trigger.</string>
+    <string name="health_power_saver">Battery Saver is active and may delay location alerts.</string>
+    <string name="health_battery_opt">Battery optimization is enabled. Allow unrestricted access for reliable alerts.</string>
+    <string name="health_bg_location">Background location permission is missing. Alarms may not fire when closed.</string>
+    <string name="health_notifications">Notification permission is missing. Enable it to receive alerts.</string>
+    <string name="health_fix_btn">Fix</string>
+
+    <!-- Travel Mode & ETA -->
+    <string name="travel_mode_walk">Walk</string>
+    <string name="travel_mode_transit">Transit</string>
+    <string name="travel_mode_drive">Drive</string>
+    <string name="eta_transit_format">%1$s • ~%2$s transit</string>
+    <string name="eta_drive_format">%1$s • ~%2$s drive</string>
+
+    <!-- Overflow Menu & Sharing -->
+    <string name="cd_alarm_options">Alarm Options</string>
+    <string name="menu_edit">Edit</string>
+    <string name="menu_duplicate">Duplicate</string>
+    <string name="menu_share">Share</string>
+    <string name="menu_delete">Delete</string>
+    <string name="share_alarm_message">Open my Halo location alarm "%1$s": %2$s</string>
+
+    <!-- Add/Edit Alarm Enhancements -->
+    <string name="saved_places_label">Favorite Places</string>
+    <string name="cd_save_place">Save to Favorite Places</string>
+    <string name="toast_saved_place">Saved to Favorite Places</string>
+    <string name="notes_label">Notes / Arrival Checklist</string>
+    <string name="notes_hint">One item per line for an interactive checklist on arrival</string>
+    <string name="repeat_alarm_label">Repeat Alarm</string>
+    <string name="repeat_alarm_on">Stays active after triggering</string>
+    <string name="repeat_alarm_off">One-time (disables after trigger)</string>
+    <string name="audio_commuter_label">Commuter &amp; Audio Options</string>
+    <string name="headphones_only_label">Headphones-Only Mode</string>
+    <string name="headphones_only_desc">Vibrate silently unless headphones are connected</string>
+    <string name="gradual_volume_label">Gradual Volume Ramp</string>
+    <string name="gradual_volume_desc">Slowly fade volume up over 15 seconds</string>
+    <string name="volume_level_label">Alarm Volume</string>
+    <string name="volume_vibrate_only">Vibrate only</string>
+    <string name="vibration_enabled_label">Vibration</string>
+    <string name="vib_default">Default</string>
+    <string name="vib_gentle">Gentle</string>
+    <string name="vib_urgent">Urgent</string>
+    <string name="vib_heartbeat">Heartbeat</string>
+    <string name="test_alarm_btn">Test Alarm</string>
+
+    <!-- Trigger Screen Notes & History Actions -->
+    <string name="trigger_notes_title">ARRIVAL CHECKLIST</string>
+    <string name="history_reenable_btn">Re-enable Alarm</string>
+    <string name="toast_alarm_reenabled">Alarm re-enabled</string>
 </resources>

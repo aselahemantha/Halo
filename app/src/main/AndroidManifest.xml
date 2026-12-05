@@ -62,12 +62,34 @@
                     android:scheme="halo"
                     android:host="alarm" />
             </intent-filter>
+
+            <!-- HTTPS App Link Intent Filter for Sharing Alarms -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="aselahemantha.github.io"
+                    android:pathPrefix="/Halo/alarm" />
+            </intent-filter>
         </activity>
 
         <service
             android:name=".services.LocationForegroundService"
             android:foregroundServiceType="location"
             android:exported="false" />
+
+        <service
+            android:name=".services.HaloPauseTileService"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".receivers.GeofenceBroadcastReceiver"
