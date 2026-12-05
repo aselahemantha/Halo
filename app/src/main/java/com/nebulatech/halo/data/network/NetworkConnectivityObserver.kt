@@ -44,12 +44,15 @@ class NetworkConnectivityObserver @Inject constructor(
             }
 
             connectivityManager.registerDefaultNetworkCallback(callback)
-            
-            // Check current state initially
-             val currentNetwork = connectivityManager.activeNetwork
-             if(currentNetwork == null) {
-                 launch { send(ConnectivityObserver.Status.Unavailable) }
-             }
+
+            // Emit current state immediately
+            val currentNetwork = connectivityManager.activeNetwork
+            val initialStatus = if (currentNetwork != null) {
+                ConnectivityObserver.Status.Available
+            } else {
+                ConnectivityObserver.Status.Unavailable
+            }
+            launch { send(initialStatus) }
 
             awaitClose {
                 connectivityManager.unregisterNetworkCallback(callback)

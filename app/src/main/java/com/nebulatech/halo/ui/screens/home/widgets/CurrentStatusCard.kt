@@ -25,32 +25,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
+import com.nebulatech.halo.R
+import com.nebulatech.halo.domain.model.Alarm
 
 @Composable
 fun CurrentStatusCard(
     currentLocation: LatLng?,
     currentAddress: String,
+    activeAlarms: List<Alarm> = emptyList(),
     onLocationClick: () -> Unit
 ) {
     val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(currentLocation ?: LatLng(0.0, 0.0), 15f)
+        position = CameraPosition.fromLatLngZoom(currentLocation ?: LatLng(0.0, 0.0), 14f)
     }
-    
+
     LaunchedEffect(currentLocation) {
         currentLocation?.let {
             cameraPositionState.animate(
-                update = CameraUpdateFactory.newLatLngZoom(it, 15f),
+                update = CameraUpdateFactory.newLatLngZoom(it, 14f),
                 durationMs = 1000
             )
         }
@@ -68,31 +73,49 @@ fun CurrentStatusCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(150.dp)
-                    .background(Color.LightGray) 
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-               if (currentLocation != null) {
-                   GoogleMap(
-                       modifier = Modifier.fillMaxSize(),
-                       cameraPositionState = cameraPositionState,
-                       uiSettings = MapUiSettings(
-                           zoomControlsEnabled = false,
-                           scrollGesturesEnabled = false,
-                           zoomGesturesEnabled = false,
-                           tiltGesturesEnabled = false,
-                           rotationGesturesEnabled = false
-                       )
-                   ) {
-                       Marker(
-                           state = MarkerState(position = currentLocation)
-                       )
-                   }
-               } else {
-                   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                       Text("Locating...", color = Color.DarkGray)
-                   }
-               }
+                if (currentLocation != null) {
+                    GoogleMap(
+                        modifier = Modifier.fillMaxSize(),
+                        cameraPositionState = cameraPositionState,
+                        uiSettings = MapUiSettings(
+                            zoomControlsEnabled = false,
+                            scrollGesturesEnabled = false,
+                            zoomGesturesEnabled = false,
+                            tiltGesturesEnabled = false,
+                            rotationGesturesEnabled = false
+                        )
+                    ) {
+                        Marker(
+                            state = MarkerState(position = currentLocation)
+                        )
+                        activeAlarms.forEach { alarm ->
+                            val alarmLatLng = LatLng(alarm.latitude, alarm.longitude)
+                            Marker(
+                                state = MarkerState(position = alarmLatLng),
+                                title = alarm.name,
+                                icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
+                            )
+                            Circle(
+                                center = alarmLatLng,
+                                radius = alarm.radius,
+                                strokeColor = MaterialTheme.colorScheme.primary,
+                                fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                strokeWidth = 2f
+                            )
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.locating_address),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
-            
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -109,14 +132,14 @@ fun CurrentStatusCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (currentLocation != null) 
-                            "Lat: %.4f, Lng: %.4f".format(currentLocation.latitude, currentLocation.longitude) 
-                            else "Waiting for location...",
+                        text = if (currentLocation != null)
+                            "Lat: %.4f, Lng: %.4f".format(currentLocation.latitude, currentLocation.longitude)
+                        else stringResource(R.string.locating_address),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                
+
                 IconButton(
                     onClick = onLocationClick,
                     modifier = Modifier
@@ -125,7 +148,7 @@ fun CurrentStatusCard(
                 ) {
                     Icon(
                         Icons.Default.MyLocation,
-                        contentDescription = "Focus",
+                        contentDescription = stringResource(R.string.cd_my_location),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }

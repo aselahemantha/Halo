@@ -1,26 +1,35 @@
 package com.nebulatech.halo.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.nebulatech.halo.R
 import com.nebulatech.halo.ui.navigation.Screen
 
-sealed class BottomBarItem(val route: String, val title: String, val icon: ImageVector) {
-    object Home : BottomBarItem(Screen.Home.route, "Home", Icons.Default.Home)
-    object History : BottomBarItem(Screen.AlarmHistory.route, "History", Icons.AutoMirrored.Filled.List)
-    object Settings : BottomBarItem(Screen.Settings.route, "Settings", Icons.Default.Settings)
+sealed class BottomBarItem(
+    val route: String,
+    @StringRes val titleRes: Int,
+    val icon: ImageVector
+) {
+    object Home : BottomBarItem(Screen.Home.route, R.string.nav_home, Icons.Default.Home)
+    object History : BottomBarItem(Screen.AlarmHistory.route, R.string.nav_history, Icons.AutoMirrored.Filled.List)
+    object Settings : BottomBarItem(Screen.Settings.route, R.string.nav_settings, Icons.Default.Settings)
 }
 
 @Composable
@@ -34,8 +43,7 @@ fun BottomNavBar(
         BottomBarItem.Settings
     )
 
-    // Observe back stack to get current route
-    val currentBackStackEntry = navController.currentBackStackEntry
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
 
     NavigationBar(
@@ -45,6 +53,7 @@ fun BottomNavBar(
     ) {
         items.forEach { item ->
             val selected = currentRoute == item.route
+            val title = stringResource(item.titleRes)
             NavigationBarItem(
                 selected = selected,
                 onClick = {
@@ -59,10 +68,10 @@ fun BottomNavBar(
                     }
                 },
                 icon = {
-                    Icon(imageVector = item.icon, contentDescription = item.title)
+                    Icon(imageVector = item.icon, contentDescription = title)
                 },
                 label = {
-                    Text(text = item.title)
+                    Text(text = title)
                 },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,

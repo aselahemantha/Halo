@@ -6,14 +6,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +48,8 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,14 +64,12 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,6 +114,7 @@ fun AddLocationAlarmScreen(
     viewModel: AddAlarmViewModel = hiltViewModel(),
 ) {
     val selectedLocation by viewModel.selectedLocation.collectAsState()
+    val userLocation by viewModel.userLocation.collectAsState()
     val radius by viewModel.radius.collectAsState()
     val locationName by viewModel.locationName.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -129,275 +133,53 @@ fun AddLocationAlarmScreen(
     val isEditMode = editingAlarmId != null
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val singapore = LatLng(1.35, 103.87)
+    val initialTarget = selectedLocation ?: userLocation ?: LatLng(0.0, 0.0)
+    val initialZoom = if (selectedLocation != null) calculateZoomForRadius(radius) else if (userLocation != null) 14f else 2f
     val cameraPositionState =
         rememberCameraPositionState {
-            position = CameraPosition.fromLatLngZoom(singapore, 12f)
+            position = CameraPosition.fromLatLngZoom(initialTarget, initialZoom)
         }
 
-    // Animate camera to selected location
-    LaunchedEffect(selectedLocation) {
-        selectedLocation?.let {
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(it, 15f))
+    // Center on current user location when opening Add Alarm without a selected pin
+    LaunchedEffect(userLocation) {
+        if (selectedLocation == null) {
+            userLocation?.let { loc ->
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(loc, 14f))
+            }
+        }
+    }
+
+    // Animate camera to selected location & adjust zoom smoothly as radius changes
+    LaunchedEffect(selectedLocation, radius) {
+        selectedLocation?.let { loc ->
+            cameraPositionState.animate(
+                CameraUpdateFactory.newLatLngZoom(loc, calculateZoomForRadius(radius))
+            )
         }
     }
 
     val scope = rememberCoroutineScope()
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val scaffoldState = rememberBottomSheetScaffoldState()
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Map Layer
-        GoogleMap(
-            modifier = Modifier.fillMaxSize(),
-            cameraPositionState = cameraPositionState,
-            uiSettings =
-                MapUiSettings(
-                    zoomControlsEnabled = false,
-                    myLocationButtonEnabled = false,
-                ),
-            onMapLongClick = { latLng ->
-                viewModel.updateLocation(latLng)
-            },
-        ) {
-            selectedLocation?.let { location ->
-                Marker(
-                    state = MarkerState(position = location),
-                    title = stringResource(R.string.cd_selected_location),
-                )
-                Circle(
-                    center = location,
-                    radius = radius,
-                    strokeColor = MaterialTheme.colorScheme.primary,
-                    fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                    strokeWidth = 2f,
-                )
-            }
-        }
-
-        // 2. Top Bar & Search Layer
-        Column(
-            modifier =
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(top = 16.dp, start = 16.dp, end = 16.dp),
-        ) {
-            // Unified Header Box
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                shadowElevation = 4.dp,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier =
-                        Modifier
-                            .padding(end = 16.dp),
-                ) {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
-                    }
-                    Text(
-                        text =
-                            if (isEditMode) {
-                                stringResource(R.string.edit_alarm_title)
-                            } else {
-                                stringResource(
-                                    R.string.set_new_alarm_title,
-                                )
-                            },
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Search Bar
-            Surface(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 4.dp,
-            ) {
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = { viewModel.updateSearchQuery(it) },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions =
-                        KeyboardActions(
-                            onSearch = {
-                                viewModel.performSearch(searchQuery)
-                                keyboardController?.hide()
-                            },
-                        ),
-                    decorationBox = { innerTextField ->
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Default.Search,
-                                stringResource(R.string.cd_search),
-                                tint = Color.Gray,
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        stringResource(R.string.search_location_hint),
-                                        color = Color.Gray,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.updateSearchQuery("") }) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        stringResource(R.string.cd_clear),
-                                        tint = Color.Gray,
-                                    )
-                                }
-                            }
-                        }
-                    },
-                )
-            }
-
-            // Suggestions List
-            if (searchSuggestions.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                androidx.compose.foundation.lazy.LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(200.dp) // Limit height
-                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-                            .padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(searchSuggestions.size) { index ->
-                        val prediction = searchSuggestions[index]
-                        val primaryText = prediction.getPrimaryText(null).toString()
-                        val secondaryText = prediction.getSecondaryText(null).toString()
-
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        viewModel.onSuggestionSelected(prediction.placeId, primaryText)
-                                        keyboardController?.hide()
-                                    }.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Default.LocationOn,
-                                null,
-                                tint = Color.Gray,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    primaryText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (secondaryText.isNotBlank()) {
-                                    Text(
-                                        secondaryText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.Gray,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Map Controls (Right Side)
-        Column(
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 160.dp, end = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            FloatingActionButton(
-                onClick = { viewModel.getCurrentLocation() },
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = CircleShape,
-                modifier = Modifier.size(50.dp),
-            ) {
-                Icon(Icons.Default.MyLocation, stringResource(R.string.cd_my_location))
-            }
-
-            Column(
-                modifier =
-                    Modifier
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
-                        .padding(8.dp),
-            ) {
-                IconButton(
-                    onClick = { scope.launch { cameraPositionState.animate(CameraUpdateFactory.zoomIn()) } },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(Icons.Default.Add, stringResource(R.string.cd_zoom_in))
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                IconButton(
-                    onClick = { scope.launch { cameraPositionState.animate(CameraUpdateFactory.zoomOut()) } },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(Icons.Default.Remove, stringResource(R.string.cd_zoom_out))
-                }
-            }
-        }
-
-        // 4. Bottom Sheet (Alarm Details)
-        val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-        Surface(
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .heightIn(max = screenHeight * 0.60f),
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-        ) {
+    BottomSheetScaffold(
+        scaffoldState = scaffoldState,
+        sheetPeekHeight = 220.dp,
+        sheetDragHandle = { BottomSheetDefaults.DragHandle() },
+        sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        sheetContainerColor = MaterialTheme.colorScheme.surface,
+        sheetTonalElevation = 8.dp,
+        sheetContent = {
             Column(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(max = screenHeight * 0.72f)
                         .verticalScroll(rememberScrollState())
-                        .padding(24.dp),
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
             ) {
-                // Drag Handle
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .width(40.dp)
-                            .height(4.dp)
-                            .background(Color.LightGray, CircleShape),
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
                 Text(
                     text = stringResource(R.string.alarm_details_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -405,7 +187,7 @@ fun AddLocationAlarmScreen(
                 Text(
                     text = stringResource(R.string.alarm_details_desc),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -495,7 +277,11 @@ fun AddLocationAlarmScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        stringResource(R.string.radius_format_m, radius.toInt()),
+                        text = if (radius >= 1000.0) {
+                            stringResource(R.string.radius_format_km, radius / 1000.0)
+                        } else {
+                            stringResource(R.string.radius_format_m, radius.toInt())
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -705,7 +491,7 @@ fun AddLocationAlarmScreen(
                             Text(
                                 stringResource(R.string.start_time_label),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
                                 formatTime(startTimeHour, startTimeMinute),
@@ -724,7 +510,7 @@ fun AddLocationAlarmScreen(
                             Text(
                                 stringResource(R.string.end_time_label),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
                                 formatTime(endTimeHour, endTimeMinute),
@@ -882,7 +668,257 @@ fun AddLocationAlarmScreen(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                 }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            // 1. Map Layer
+            GoogleMap(
+                modifier = Modifier.fillMaxSize(),
+                cameraPositionState = cameraPositionState,
+                contentPadding = PaddingValues(bottom = 220.dp),
+                uiSettings =
+                    MapUiSettings(
+                        zoomControlsEnabled = false,
+                        myLocationButtonEnabled = false,
+                    ),
+                onMapClick = { latLng ->
+                    viewModel.updateLocation(latLng)
+                },
+                onMapLongClick = { latLng ->
+                    viewModel.updateLocation(latLng)
+                },
+            ) {
+                selectedLocation?.let { location ->
+                    Marker(
+                        state = MarkerState(position = location),
+                        title = stringResource(R.string.cd_selected_location),
+                    )
+                    Circle(
+                        center = location,
+                        radius = radius,
+                        strokeColor = MaterialTheme.colorScheme.primary,
+                        fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                        strokeWidth = 2f,
+                    )
+                }
+            }
+
+            // 2. Top Bar & Search Layer
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(top = 12.dp, start = 16.dp, end = 16.dp),
+            ) {
+                // Unified Header Box
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    shadowElevation = 4.dp,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier =
+                            Modifier
+                                .padding(end = 16.dp),
+                    ) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
+                        }
+                        Text(
+                            text =
+                                if (isEditMode) {
+                                    stringResource(R.string.edit_alarm_title)
+                                } else {
+                                    stringResource(
+                                        R.string.set_new_alarm_title,
+                                    )
+                                },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Search Bar
+                Surface(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 4.dp,
+                ) {
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { viewModel.updateSearchQuery(it) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions =
+                            KeyboardActions(
+                                onSearch = {
+                                    viewModel.performSearch(searchQuery)
+                                    keyboardController?.hide()
+                                },
+                            ),
+                        decorationBox = { innerTextField ->
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Default.Search,
+                                    stringResource(R.string.cd_search),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.search_location_hint),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            stringResource(R.string.cd_clear),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+
+                // Suggestions List
+                if (searchSuggestions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(200.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                                .padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(searchSuggestions.size) { index ->
+                            val prediction = searchSuggestions[index]
+                            val primaryText = prediction.getPrimaryText(null).toString()
+                            val secondaryText = prediction.getSecondaryText(null).toString()
+
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.onSuggestionSelected(prediction.placeId, primaryText)
+                                            keyboardController?.hide()
+                                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Default.LocationOn,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        primaryText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (secondaryText.isNotBlank()) {
+                                        Text(
+                                            secondaryText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (selectedLocation == null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.map_tap_hint),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            // 3. Map Controls (Right Side)
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 152.dp, end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                FloatingActionButton(
+                    onClick = { viewModel.getCurrentLocation() },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = CircleShape,
+                    modifier = Modifier.size(50.dp),
+                ) {
+                    Icon(Icons.Default.MyLocation, stringResource(R.string.cd_my_location))
+                }
+
+                Column(
+                    modifier =
+                        Modifier
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
+                            .padding(8.dp),
+                ) {
+                    IconButton(
+                        onClick = { scope.launch { cameraPositionState.animate(CameraUpdateFactory.zoomIn()) } },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(Icons.Default.Add, stringResource(R.string.cd_zoom_in))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    IconButton(
+                        onClick = { scope.launch { cameraPositionState.animate(CameraUpdateFactory.zoomOut()) } },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(Icons.Default.Remove, stringResource(R.string.cd_zoom_out))
+                    }
+                }
             }
         }
     }
+}
+
+private fun calculateZoomForRadius(radiusMeters: Double): Float {
+    val zoom = 16.0 - kotlin.math.ln(radiusMeters.coerceAtLeast(100.0) / 150.0) / kotlin.math.ln(2.0)
+    return zoom.toFloat().coerceIn(11f, 17f)
 }

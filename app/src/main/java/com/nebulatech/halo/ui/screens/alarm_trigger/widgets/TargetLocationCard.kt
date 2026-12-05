@@ -1,6 +1,5 @@
 package com.nebulatech.halo.ui.screens.alarm_trigger.widgets
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,27 +19,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nebulatech.halo.ui.theme.*
+import com.nebulatech.halo.R
 
 @Suppress("ktlint:standard:function-naming")
 @Composable
 fun TargetLocationCard(locationName: String) {
-    val darkTheme = isSystemInDarkTheme()
-    val backgroundColor = if (darkTheme) TriggerSurfaceDark else TriggerSurfaceLight
-    val onSurfaceColor = if (darkTheme) TriggerOnSurfaceDark else TriggerOnSurfaceLight
-    val labelColor = if (darkTheme) TriggerOnSurfaceVariantDark else TriggerOnSurfaceVariantLight
-
     Surface(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 8.dp),
         shape = RoundedCornerShape(24.dp),
-        color = backgroundColor,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         tonalElevation = 2.dp,
     ) {
         Row(
@@ -50,13 +44,13 @@ fun TargetLocationCard(locationName: String) {
             Surface(
                 modifier = Modifier.size(48.dp),
                 shape = CircleShape,
-                color = if (darkTheme) Color(0xFFD1E4FF) else MaterialTheme.colorScheme.primaryContainer,
+                color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Default.LocationOn,
                         contentDescription = null,
-                        tint = if (darkTheme) Color(0xFF001D36) else MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -66,17 +60,17 @@ fun TargetLocationCard(locationName: String) {
 
             Column {
                 Text(
-                    text = "TARGET LOCATION",
+                    text = stringResource(R.string.trigger_target_location),
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.5.sp),
                     fontWeight = FontWeight.Bold,
-                    color = labelColor,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 Text(
                     text = locationName,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = onSurfaceColor,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

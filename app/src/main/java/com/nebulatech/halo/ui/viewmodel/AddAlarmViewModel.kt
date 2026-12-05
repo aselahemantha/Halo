@@ -7,7 +7,10 @@ import com.nebulatech.halo.domain.model.Alarm
 import com.nebulatech.halo.domain.repository.AlarmRepository
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.libraries.places.api.model.AutocompleteSessionToken
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +31,12 @@ class AddAlarmViewModel @Inject constructor(
 
     private val _selectedLocation = MutableStateFlow<LatLng?>(null)
     val selectedLocation: StateFlow<LatLng?> = _selectedLocation.asStateFlow()
+
+    private val _userLocation = MutableStateFlow<LatLng?>(null)
+    val userLocation: StateFlow<LatLng?> = _userLocation.asStateFlow()
+
+    private var autocompleteSessionToken: AutocompleteSessionToken? = null
+    private var autocompleteJob: Job? = null
 
     private val _radius = MutableStateFlow(800.0) // Default 800m
     val radius: StateFlow<Double> = _radius.asStateFlow()
@@ -122,6 +131,8 @@ class AddAlarmViewModel @Inject constructor(
                 _selectedLocation.value = LatLng(sharedLat, sharedLng)
                 _radius.value = (sharedRadius ?: 800.0).coerceIn(100.0, 5000.0)
                 _category.value = sharedCat ?: "General"
+            } else {
+                fetchInitialUserLocation()
             }
 
             viewModelScope.launch {
@@ -199,18 +210,51 @@ class AddAlarmViewModel @Inject constructor(
         _locationName.value = newName
     }
     
+    private fun fetchInitialUserLocation() {
+        try {
+            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                if (location != null) {
+                    _userLocation.value = LatLng(location.latitude, location.longitude)
+                } else {
+                    try {
+                        fusedLocationClient.getCurrentLocation(
+                            com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+                            null
+                        ).addOnSuccessListener { fresh ->
+                            if (fresh != null) {
+                                _userLocation.value = LatLng(fresh.latitude, fresh.longitude)
+                            }
+                        }
+                    } catch (_: SecurityException) {
+                    }
+                }
+            }
+        } catch (_: SecurityException) {
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
-        fetchPredictions(query)
+        autocompleteJob?.cancel()
+        if (query.isBlank()) {
+            _searchSuggestions.value = emptyList()
+            autocompleteSessionToken = null
+            return
+        }
+        autocompleteJob = viewModelScope.launch {
+            delay(300)
+            fetchPredictions(query)
+        }
     }
-    
+
     private fun fetchPredictions(query: String) {
         if (query.isBlank()) {
             _searchSuggestions.value = emptyList()
             return
         }
-        
-        val token = com.google.android.libraries.places.api.model.AutocompleteSessionToken.newInstance()
+
+        val token = autocompleteSessionToken
+            ?: AutocompleteSessionToken.newInstance().also { autocompleteSessionToken = it }
         val request = com.google.android.libraries.places.api.net.FindAutocompletePredictionsRequest.builder()
             .setSessionToken(token)
             .setQuery(query)
@@ -225,24 +269,30 @@ class AddAlarmViewModel @Inject constructor(
                 _searchSuggestions.value = emptyList()
             }
     }
-    
+
     fun onSuggestionSelected(placeId: String, primaryText: String) {
-         val placeFields = listOf(com.google.android.libraries.places.api.model.Place.Field.LAT_LNG, com.google.android.libraries.places.api.model.Place.Field.NAME)
-         val request = com.google.android.libraries.places.api.net.FetchPlaceRequest.newInstance(placeId, placeFields)
-         
-         placesClient.fetchPlace(request)
+        val placeFields = listOf(
+            com.google.android.libraries.places.api.model.Place.Field.LAT_LNG,
+            com.google.android.libraries.places.api.model.Place.Field.NAME
+        )
+        val requestBuilder = com.google.android.libraries.places.api.net.FetchPlaceRequest
+            .builder(placeId, placeFields)
+        autocompleteSessionToken?.let { requestBuilder.setSessionToken(it) }
+
+        placesClient.fetchPlace(requestBuilder.build())
             .addOnSuccessListener { response ->
                 val place = response.place
                 place.latLng?.let { latLng ->
                     updateLocation(latLng)
-                    // Always update the name field to the selected place's name
                     _locationName.value = place.name ?: primaryText
                     _searchQuery.value = place.name ?: primaryText
                     _searchSuggestions.value = emptyList()
                 }
+                autocompleteSessionToken = null
             }
             .addOnFailureListener { exception ->
                 exception.printStackTrace()
+                autocompleteSessionToken = null
             }
     }
     

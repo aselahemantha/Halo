@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Share
@@ -47,13 +49,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +66,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nebulatech.halo.R
 import com.nebulatech.halo.domain.model.Alarm
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class DragValue {
@@ -82,6 +90,8 @@ fun AlarmItem(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
 
     // Swipe distance threshold
     val actionSize = 80.dp
@@ -118,7 +128,7 @@ fun AlarmItem(
     ) {
         // Background - revealed on swipe
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left Background (Share)
@@ -133,7 +143,9 @@ fun AlarmItem(
             ) {
                 IconButton(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         showShareDialog = true
+                        scope.launch { state.animateTo(DragValue.Center) }
                     },
                     modifier = Modifier.size(44.dp),
                 ) {
@@ -157,6 +169,7 @@ fun AlarmItem(
             ) {
                 IconButton(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onDelete()
                     },
                     modifier = Modifier.size(44.dp),
@@ -175,6 +188,7 @@ fun AlarmItem(
             when (alarm.category) {
                 "Home" -> Icons.Default.Home
                 "Work" -> Icons.Default.Work
+                "Travel" -> Icons.Default.Explore
                 "Store" -> Icons.Default.ShoppingCart
                 else -> Icons.Default.MyLocation
             }
@@ -182,22 +196,43 @@ fun AlarmItem(
         val iconColor =
             when (alarm.category) {
                 "Home" -> Color(0xFFE8F5E9)
-
-                // Light Green
                 "Work" -> Color(0xFFE3F2FD)
-
-                // Light Blue
-                else -> Color(0xFFFFF3E0) // Light Orange
+                "Travel" -> Color(0xFFF3E5F5)
+                "Store" -> Color(0xFFE0F2F1)
+                else -> Color(0xFFFFF3E0)
             }
 
         val iconTint =
             when (alarm.category) {
                 "Home" -> Color(0xFF4CAF50)
                 "Work" -> Color(0xFF2196F3)
+                "Travel" -> Color(0xFF9C27B0)
+                "Store" -> Color(0xFF009688)
                 else -> Color(0xFFFF9800)
             }
 
+        val formattedRadius =
+            if (alarm.radius >= 1000.0) {
+                stringResource(R.string.radius_format_km, alarm.radius / 1000.0)
+            } else {
+                stringResource(R.string.radius_format_m, alarm.radius.toInt())
+            }
+
+        val statusText =
+            if (!alarm.isEnabled) {
+                stringResource(R.string.status_disabled)
+            } else {
+                when (alarm.triggerType) {
+                    "EXIT" -> stringResource(R.string.status_exit_format, formattedRadius)
+                    "DWELL" -> stringResource(R.string.status_dwell_format, alarm.dwellTimeMinutes ?: 5, formattedRadius)
+                    else -> stringResource(R.string.status_arrive_format, formattedRadius)
+                }
+            }
+
+        val scheduleSummary = remember(alarm) { formatScheduleSummary(alarm) }
+
         Card(
+            onClick = onEdit,
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -255,17 +290,17 @@ fun AlarmItem(
                                 )
                             }
                             Text(
-                                text =
-                                    if (alarm.isEnabled) {
-                                        stringResource(
-                                            R.string.status_arriving_within,
-                                            alarm.radius.toInt(),
-                                        )
-                                    } else {
-                                        stringResource(R.string.status_disabled)
-                                    },
+                                text = statusText,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (scheduleSummary != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = scheduleSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -274,19 +309,22 @@ fun AlarmItem(
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = stringResource(R.string.cd_edit_alarm),
-                            tint = Color.Gray,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
                     Switch(
                         checked = alarm.isEnabled,
-                        onCheckedChange = onToggle,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggle(it)
+                        },
                         colors =
                             SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                uncheckedThumbColor = Color.White,
-                                uncheckedTrackColor = Color.LightGray.copy(alpha = 0.4f),
+                                uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 uncheckedBorderColor = Color.Transparent,
                             ),
                     )
@@ -400,7 +438,7 @@ fun AlarmItem(
                 },
                 dismissButton = {
                     TextButton(onClick = { showShareDialog = false }) {
-                        Text(stringResource(R.string.close_btn), color = Color.Gray)
+                        Text(stringResource(R.string.close_btn), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -409,4 +447,36 @@ fun AlarmItem(
             )
         }
     }
+}
+
+private fun formatScheduleSummary(alarm: Alarm): String? {
+    val parts = mutableListOf<String>()
+    if (alarm.daysOfWeek.isNotEmpty()) {
+        val dayLabels = mapOf(
+            Calendar.SUNDAY to "Sun",
+            Calendar.MONDAY to "Mon",
+            Calendar.TUESDAY to "Tue",
+            Calendar.WEDNESDAY to "Wed",
+            Calendar.THURSDAY to "Thu",
+            Calendar.FRIDAY to "Fri",
+            Calendar.SATURDAY to "Sat",
+        )
+        val joinedDays = alarm.daysOfWeek.mapNotNull { dayLabels[it] }.joinToString(", ")
+        if (joinedDays.isNotEmpty()) parts.add(joinedDays)
+    }
+
+    val sh = alarm.startTimeHour
+    val sm = alarm.startTimeMinute
+    val eh = alarm.endTimeHour
+    val em = alarm.endTimeMinute
+    if (sh != null && sm != null && eh != null && em != null) {
+        parts.add("${formatShortTime(sh, sm)}–${formatShortTime(eh, em)}")
+    }
+    return if (parts.isEmpty()) null else parts.joinToString(" • ")
+}
+
+private fun formatShortTime(hour: Int, minute: Int): String {
+    val period = if (hour >= 12) "PM" else "AM"
+    val displayHour = if (hour == 0 || hour == 12) 12 else hour % 12
+    return String.format(Locale.US, "%d:%02d %s", displayHour, minute, period)
 }

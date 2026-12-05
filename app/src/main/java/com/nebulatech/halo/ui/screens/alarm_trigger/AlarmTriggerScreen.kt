@@ -1,21 +1,7 @@
 package com.nebulatech.halo.ui.screens.alarm_trigger
 
-import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.PulsatingButton
-import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.StatusIndicator
-import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.ArrivalAlertBadge
-import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.TargetLocationCard
-import com.nebulatech.halo.ui.theme.*
-import androidx.compose.foundation.isSystemInDarkTheme
-
 import android.content.Intent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,24 +11,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,16 +33,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.nebulatech.halo.R
 import com.nebulatech.halo.services.LocationForegroundService
+import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.ArrivalAlertBadge
+import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.PulsatingRadarEmblem
+import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.SlideToStopControl
+import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.StatusIndicator
+import com.nebulatech.halo.ui.screens.alarm_trigger.widgets.TargetLocationCard
 import com.nebulatech.halo.ui.viewmodel.AlarmTriggerViewModel
 
 @Composable
@@ -72,12 +56,7 @@ fun AlarmTriggerScreen(
 ) {
     val context = LocalContext.current
     val alarm by viewModel.alarm.collectAsState()
-    val darkTheme = isSystemInDarkTheme()
-    
-    val backgroundColor = if (darkTheme) TriggerBackgroundDark else TriggerBackgroundLight
-    val onBackground = if (darkTheme) Color.White else Color.Black
-    val onSurfaceVariant = if (darkTheme) TriggerOnSurfaceVariantDark else TriggerOnSurfaceVariantLight
-    val snoozeBg = if (darkTheme) TriggerSnoozeBgDark else Color(0xFFF0F4F8)
+    val snoozeDuration by viewModel.snoozeDuration.collectAsState()
 
     var isSoundOn by remember { mutableStateOf(true) }
     var isVibrationOn by remember { mutableStateOf(true) }
@@ -86,63 +65,75 @@ fun AlarmTriggerScreen(
         viewModel.loadAlarm(alarmId)
     }
 
+    val badgeText = when (alarm?.triggerType) {
+        "EXIT" -> stringResource(R.string.trigger_badge_exit)
+        "DWELL" -> stringResource(R.string.trigger_badge_dwell)
+        else -> stringResource(R.string.trigger_badge_enter)
+    }
+
+    val titleText = when (alarm?.triggerType) {
+        "EXIT" -> stringResource(R.string.trigger_title_exit)
+        "DWELL" -> stringResource(R.string.trigger_title_dwell)
+        else -> stringResource(R.string.trigger_title_enter)
+    }
+
+    val subtitleText = when (alarm?.triggerType) {
+        "EXIT" -> stringResource(R.string.trigger_subtitle_exit)
+        "DWELL" -> stringResource(R.string.trigger_subtitle_dwell, alarm?.dwellTimeMinutes ?: 5)
+        else -> stringResource(R.string.trigger_subtitle_enter)
+    }
+
+    val triggerIcon = when (alarm?.triggerType) {
+        "EXIT" -> Icons.AutoMirrored.Filled.Logout
+        "DWELL" -> Icons.Default.Timer
+        else -> Icons.AutoMirrored.Filled.Login
+    }
+
+    val displayLocationName = alarm?.name?.ifBlank { stringResource(R.string.default_alarm_name) }
+        ?: stringResource(R.string.default_alarm_name)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundColor)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(20.dp))
-            
-            // Badge
-            ArrivalAlertBadge()
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Title
+            ArrivalAlertBadge(text = badgeText)
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Text(
-                text = "Destination Reached",
+                text = titleText,
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                 textAlign = TextAlign.Center,
-                color = onBackground
+                color = MaterialTheme.colorScheme.onBackground
             )
-            
+
             Spacer(modifier = Modifier.height(8.dp))
-            
-            // Subtitle
+
             Text(
-                text = "You have arrived within the set perimeter.",
+                text = subtitleText,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
-                color = onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // Target Location Card
-            TargetLocationCard(locationName = alarm?.name ?: "Headrogen | Sri Lanka")
-            
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            TargetLocationCard(locationName = displayLocationName)
+
             Spacer(modifier = Modifier.weight(1f))
-            
-            // Pulsating Stop Button
-            PulsatingButton(
-                onClick = {
-                    val stopIntent = Intent(context, LocationForegroundService::class.java).apply {
-                        action = LocationForegroundService.ACTION_STOP_ALARM
-                    }
-                    context.startService(stopIntent)
-                    onNavigateBack()
-                }
-            )
-            
+
+            PulsatingRadarEmblem(icon = triggerIcon)
+
             Spacer(modifier = Modifier.weight(1f))
-            
-            // Status Indicators
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -150,7 +141,9 @@ fun AlarmTriggerScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     StatusIndicator(
                         icon = if (isSoundOn) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                        label = if (isSoundOn) "Sound On" else "Sound Off",
+                        label = stringResource(
+                            if (isSoundOn) R.string.trigger_sound_on else R.string.trigger_sound_off
+                        ),
                         isActive = isSoundOn,
                         onClick = {
                             isSoundOn = !isSoundOn
@@ -163,8 +156,10 @@ fun AlarmTriggerScreen(
                 }
                 Box(modifier = Modifier.weight(1f)) {
                     StatusIndicator(
-                        icon = Icons.Default.Vibration, 
-                        label = if (isVibrationOn) "Vibration On" else "Vibration Off",
+                        icon = Icons.Default.Vibration,
+                        label = stringResource(
+                            if (isVibrationOn) R.string.trigger_vibration_on else R.string.trigger_vibration_off
+                        ),
                         isActive = isVibrationOn,
                         onClick = {
                             isVibrationOn = !isVibrationOn
@@ -176,10 +171,21 @@ fun AlarmTriggerScreen(
                     )
                 }
             }
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // Snooze Button
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            SlideToStopControl(
+                onStop = {
+                    val stopIntent = Intent(context, LocationForegroundService::class.java).apply {
+                        action = LocationForegroundService.ACTION_STOP_ALARM
+                    }
+                    context.startService(stopIntent)
+                    onNavigateBack()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Button(
                 onClick = {
                     val intent = Intent(context, LocationForegroundService::class.java).apply {
@@ -191,23 +197,22 @@ fun AlarmTriggerScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp),
+                    .height(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = snoozeBg,
-                    contentColor = onBackground
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
             ) {
                 Text(
-                    "Snooze",
+                    text = stringResource(R.string.snooze_with_duration, snoozeDuration),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
-            
-            Spacer(modifier = Modifier.height(24.dp))
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
-

@@ -9,7 +9,13 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
@@ -77,17 +83,23 @@ class MainActivity : ComponentActivity() {
                         HaloNavHost(navController = navController)
 
                         // Network Banner
-                        if (networkStatus == com.nebulatech.halo.data.network.ConnectivityObserver.Status.Lost ||
-                            networkStatus == com.nebulatech.halo.data.network.ConnectivityObserver.Status.Unavailable ||
-                            networkStatus == com.nebulatech.halo.data.network.ConnectivityObserver.Status.Losing
+                        val showOfflineBanner =
+                            networkStatus == com.nebulatech.halo.data.network.ConnectivityObserver.Status.Lost ||
+                                networkStatus == com.nebulatech.halo.data.network.ConnectivityObserver.Status.Unavailable ||
+                                networkStatus == com.nebulatech.halo.data.network.ConnectivityObserver.Status.Losing
+
+                        AnimatedVisibility(
+                            visible = showOfflineBanner,
+                            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(16.dp)
                         ) {
                             com.nebulatech.halo.ui.components.OfflineBanner(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(16.dp),
-                                onRetry = { 
-                                    // Optional: Trigger a manual check or simply let the user know they can retry
-                                    // For now, checks are automatic.
+                                onRetry = {
+                                    // Checks are automatic via NetworkConnectivityObserver
                                 }
                             )
                         }

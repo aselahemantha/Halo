@@ -23,14 +23,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAlarm
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SettingsSuggest
 import androidx.compose.material.icons.filled.SsidChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -81,6 +77,7 @@ import com.nebulatech.halo.ui.screens.home.widgets.AlarmItem
 import com.nebulatech.halo.ui.screens.home.widgets.CurrentStatusCard
 import com.nebulatech.halo.ui.screens.home.widgets.StatsCard
 import com.nebulatech.halo.ui.viewmodel.AlarmFilter
+import com.nebulatech.halo.ui.viewmodel.BatteryImpactLevel
 import com.nebulatech.halo.ui.viewmodel.HomeViewModel
 import com.nebulatech.halo.ui.viewmodel.UpdateInfo
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -234,18 +231,17 @@ fun HomeScreen(
                 Text(
                     stringResource(R.string.current_status),
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 CurrentStatusCard(
                     currentLocation = currentLocation,
                     currentAddress = currentAddress,
+                    activeAlarms = alarms.filter { it.isEnabled },
                     onLocationClick = {
                         if (checkPermissions()) {
-                            // Logic to focus location could be added here if needed,
-                            // but for now we just want to ensure permissions are checked.
-                            // The card itself handles camera updates when location changes.
+                            viewModel.refreshLocation()
                         }
                     },
                 )
@@ -261,7 +257,7 @@ fun HomeScreen(
                     Text(
                         stringResource(R.string.active_alarms),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold,
                     )
 
@@ -338,7 +334,7 @@ fun HomeScreen(
             }
 
             // List of Alarms
-            items(alarms) { alarm ->
+            items(alarms, key = { it.id }) { alarm ->
                 AlarmItem(
                     alarm = alarm,
                     currentLocation = currentLocation,
@@ -349,11 +345,83 @@ fun HomeScreen(
             }
             if (alarms.isEmpty()) {
                 item {
-                    Text(
-                        stringResource(R.string.no_alarms_created),
-                        modifier = Modifier.padding(vertical = 24.dp),
-                        color = Color.Gray,
-                    )
+                    val isFiltered = searchQuery.isNotEmpty() || selectedFilter != AlarmFilter.ALL
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isFiltered) Icons.Default.Search else Icons.Default.NotificationsNone,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isFiltered) R.string.empty_filtered_title else R.string.empty_alarms_title
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isFiltered) R.string.empty_filtered_desc else R.string.empty_alarms_desc
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (isFiltered) {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.updateSearchQuery("")
+                                        viewModel.updateSelectedFilter(AlarmFilter.ALL)
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.clear_filters_btn), fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        if (checkPermissions()) {
+                                            onNavigateToAddAlarm()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AddAlarm,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.empty_alarms_cta),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -362,6 +430,7 @@ fun HomeScreen(
                 val alarmsThisWeek by viewModel.alarmsThisWeek.collectAsState()
                 val totalAlarmsCount by viewModel.totalAlarmsCount.collectAsState()
                 val batteryImpact by viewModel.batteryImpact.collectAsState()
+                val batteryImpactLevel by viewModel.batteryImpactLevel.collectAsState()
                 val updateInfo by viewModel.updateInfo.collectAsState()
 
                 if (updateInfo?.isUpdateAvailable == true) {
@@ -400,7 +469,7 @@ fun HomeScreen(
                                     Text(
                                         stringResource(R.string.created_alarms),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.Gray,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
                                         totalAlarmsCount.toString(),
@@ -413,7 +482,7 @@ fun HomeScreen(
                                     Text(
                                         stringResource(R.string.triggered_this_week),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.Gray,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
                                         alarmsThisWeek.toString(),
@@ -432,7 +501,11 @@ fun HomeScreen(
                         label = stringResource(R.string.battery_impact),
                         value = batteryImpact,
                         description = stringResource(R.string.battery_detail_format, activeCount),
-                        color = if (batteryImpact == "High") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        color = if (batteryImpactLevel == BatteryImpactLevel.HIGH) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                     )
                 }
             }

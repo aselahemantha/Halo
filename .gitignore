@@ -1,17 +1,41 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Gradle and build directories
+.gradle/
+.kotlin/
+build/
+**/build/
+app/release/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE files
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+.idea/caches/
+.idea/libraries/
+.idea/modules.xml
+.idea/workspace.xml
+.idea/navEditor.xml
+.idea/assetWizardSettings.xml
+.idea/deploymentTargetSelector.xml
+.idea/misc.xml
+.idea/vcs.xml
+
+# Local configuration & secrets
 local.properties
 keystore.properties
-.agent
+*.jks
+*.keystore
+keystore/
+
+# OS & agent files
+.DS_Store
+Thumbs.db
+*.log
+.agent/

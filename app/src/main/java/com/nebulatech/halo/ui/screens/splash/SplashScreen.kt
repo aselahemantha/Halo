@@ -32,12 +32,13 @@ fun SplashScreen(
     val isFirstLaunch by viewModel.isFirstLaunch.collectAsState()
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.splash_animation))
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isFirstLaunch) {
+        val firstLaunch = isFirstLaunch ?: return@LaunchedEffect
         delay(1000)
-        if (!com.nebulatech.halo.utils.PermissionUtils.areMandatoryPermissionsGranted(context)) {
-            onNavigateToPermissions()
-        } else if (isFirstLaunch) {
+        if (firstLaunch) {
             onNavigateToOnboarding()
+        } else if (!com.nebulatech.halo.utils.PermissionUtils.areMandatoryPermissionsGranted(context)) {
+            onNavigateToPermissions()
         } else {
             onNavigateToHome()
         }

@@ -28,6 +28,12 @@ enum class AlarmFilter {
     PROXIMITY,
 }
 
+enum class BatteryImpactLevel {
+    LOW,
+    MEDIUM,
+    HIGH,
+}
+
 data class UpdateInfo(
     val latestVersion: Int,
     val isUpdateAvailable: Boolean = false,
@@ -149,14 +155,28 @@ class HomeViewModel
                 initialValue = 0,
             )
 
-        val batteryImpact: StateFlow<String> =
+        val batteryImpactLevel: StateFlow<BatteryImpactLevel> =
             alarms
                 .map { alarmList ->
                     val activeCount = alarmList.count { it.isEnabled }
                     when {
-                        activeCount < 3 -> context.getString(R.string.battery_impact_low)
-                        activeCount < 6 -> context.getString(R.string.battery_impact_medium)
-                        else -> context.getString(R.string.battery_impact_high)
+                        activeCount < 3 -> BatteryImpactLevel.LOW
+                        activeCount < 6 -> BatteryImpactLevel.MEDIUM
+                        else -> BatteryImpactLevel.HIGH
+                    }
+                }.stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000),
+                    initialValue = BatteryImpactLevel.LOW,
+                )
+
+        val batteryImpact: StateFlow<String> =
+            batteryImpactLevel
+                .map { level ->
+                    when (level) {
+                        BatteryImpactLevel.LOW -> context.getString(R.string.battery_impact_low)
+                        BatteryImpactLevel.MEDIUM -> context.getString(R.string.battery_impact_medium)
+                        BatteryImpactLevel.HIGH -> context.getString(R.string.battery_impact_high)
                     }
                 }.stateIn(
                     scope = viewModelScope,

@@ -1,7 +1,6 @@
 package com.nebulatech.halo.ui.screens.alarm_trigger.widgets
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,23 +15,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nebulatech.halo.ui.theme.*
+import com.nebulatech.halo.R
 
 @Composable
-fun ArrivalAlertBadge() {
-    val darkTheme = isSystemInDarkTheme()
-    val backgroundColor = if (darkTheme) TriggerBadgeBgDark else Color(0xFFE2E2E6)
-    val dotColor = if (darkTheme) TriggerPrimaryDark else TriggerPrimaryLight
-    val textColor = if (darkTheme) Color.White.copy(alpha = 0.8f) else Color.Black.copy(alpha = 0.6f)
-
+fun ArrivalAlertBadge(
+    text: String = stringResource(R.string.trigger_badge_enter),
+) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = backgroundColor,
-        modifier = Modifier.padding(vertical = 16.dp)
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.padding(vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -41,14 +37,14 @@ fun ArrivalAlertBadge() {
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .background(dotColor, CircleShape)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "ARRIVAL ALERT",
+                text = text,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = textColor,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 letterSpacing = 1.sp
             )
         }

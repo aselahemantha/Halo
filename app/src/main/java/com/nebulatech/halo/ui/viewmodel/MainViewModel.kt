@@ -23,7 +23,7 @@ class MainViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = ConnectivityObserver.Status.Unavailable
+            initialValue = ConnectivityObserver.Status.Available
         )
 
     val appTheme: StateFlow<AppTheme> = userPreferencesRepository.appTheme
@@ -40,11 +40,11 @@ class MainViewModel @Inject constructor(
             initialValue = false
         )
 
-    val isFirstLaunch: StateFlow<Boolean> = userPreferencesRepository.isFirstLaunch
+    val isFirstLaunch: StateFlow<Boolean?> = userPreferencesRepository.isFirstLaunch
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = true
+            initialValue = null
         )
 
     fun completeOnboarding() {

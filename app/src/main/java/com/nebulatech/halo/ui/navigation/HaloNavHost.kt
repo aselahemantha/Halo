@@ -119,9 +119,15 @@ fun HaloNavHost(
             )
         }
         composable(Screen.Walkthrough.route) {
+            val context = androidx.compose.ui.platform.LocalContext.current
             WalkthroughScreen(
                 onNavigateToHome = {
-                    navController.navigate(Screen.Home.route) {
+                    val destination = if (com.nebulatech.halo.utils.PermissionUtils.areMandatoryPermissionsGranted(context)) {
+                        Screen.Home.route
+                    } else {
+                        Screen.Permissions.route
+                    }
+                    navController.navigate(destination) {
                         popUpTo(Screen.Walkthrough.route) { inclusive = true }
                     }
                 }
