@@ -58,14 +58,23 @@ fun HaloNavHost(
         }
         composable(Screen.Home.route) {
             HomeScreen(
-                onNavigateToAddAlarm = { navController.navigate(Screen.AddAlarm.route) },
+                onNavigateToAddAlarm = { navController.navigate(Screen.AddAlarm.BASE_ROUTE) },
                 onNavigateToEditAlarm = { alarmId -> navController.navigate(Screen.EditAlarm.createRoute(alarmId)) },
                 onNavigateToHistory = { navController.navigate(Screen.AlarmHistory.route) },
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                 navController = navController
             )
         }
-        composable(Screen.AddAlarm.route) {
+        composable(
+            route = Screen.AddAlarm.route,
+            arguments = listOf(
+                navArgument("shared_name") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("shared_lat") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("shared_lng") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("shared_radius") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("shared_category") { type = NavType.StringType; nullable = true; defaultValue = null },
+            )
+        ) {
             AddLocationAlarmScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onAlarmSaved = { navController.popBackStack() }

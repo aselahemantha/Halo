@@ -30,15 +30,19 @@ import com.nebulatech.halo.ui.navigation.Screen
 import com.nebulatech.halo.ui.theme.HaloTheme
 import com.nebulatech.halo.data.repository.AppTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val _latestIntent = MutableStateFlow<Intent?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         com.google.android.gms.maps.MapsInitializer.initialize(applicationContext, com.google.android.gms.maps.MapsInitializer.Renderer.LATEST, null)
 
         showOnLockScreen()
+        _latestIntent.value = intent
 
         setContent {
             val viewModel = hiltViewModel<MainViewModel>()
@@ -60,11 +64,13 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val navController = rememberNavController()
                     val networkStatus by viewModel.networkStatus.collectAsState()
-                    
+                    val currentIntent by _latestIntent.collectAsState()
 
-                    
-                    LaunchedEffect(intent) {
-                        handleIntent(intent, navController)
+                    LaunchedEffect(currentIntent) {
+                        currentIntent?.let { incoming ->
+                            handleIntent(incoming, navController)
+                            _latestIntent.value = null
+                        }
                     }
                     
                     androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
@@ -93,19 +99,15 @@ class MainActivity : ComponentActivity() {
     
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        setIntent(intent) // key for handleIntent to see new intent in LaunchedEffect if recomposed, 
-                          // but actually LaunchedEffect(intent) might not trigger if intent object instance is same?
-                          // safer to rely on state or re-trigger. 
-                          // For simplicity in Compose, re-setting intent allows us to check it.
-                          // Ideally we use a side-effect that listens.
+        setIntent(intent)
+        _latestIntent.value = intent
     }
 
-    private fun handleIntent(intent: Intent?, navController: NavHostController) {
-        if (intent == null) return
-
+    private fun handleIntent(intent: Intent, navController: NavHostController) {
         // Handle alarm trigger deep link
         if (intent.getStringExtra("navigate_to") == "trigger_screen") {
             val alarmId = intent.getStringExtra("alarm_id") ?: return
+            intent.removeExtra("navigate_to")
             navController.navigate(Screen.AlarmTrigger.createRoute(alarmId)) {
                 launchSingleTop = true
             }
@@ -116,7 +118,12 @@ class MainActivity : ComponentActivity() {
         val data = intent.data
 
         if (data != null && data.scheme == "halo" && data.host == "alarm_shortcut") {
-            navController.navigate(Screen.AddAlarm.route) {
+            if (navController.currentDestination?.route == Screen.Splash.route) {
+                navController.navigate(Screen.Home.route) {
+                    popUpTo(Screen.Splash.route) { inclusive = true }
+                }
+            }
+            navController.navigate(Screen.AddAlarm.BASE_ROUTE) {
                 launchSingleTop = true
             }
             intent.data = null
@@ -125,22 +132,28 @@ class MainActivity : ComponentActivity() {
 
         if (data != null && data.scheme == "halo" && data.host == "alarm") {
             val name = data.getQueryParameter("name") ?: ""
-            val lat = data.getQueryParameter("lat")?.toDoubleOrNull() ?: 0.0
-            val lng = data.getQueryParameter("lng")?.toDoubleOrNull() ?: 0.0
-            val radius = data.getQueryParameter("radius")?.toDoubleOrNull() ?: 800.0
+            val lat = data.getQueryParameter("lat")?.toDoubleOrNull()
+            val lng = data.getQueryParameter("lng")?.toDoubleOrNull()
+            val radius = data.getQueryParameter("radius")?.toDoubleOrNull()
             val category = data.getQueryParameter("category") ?: "General"
 
-            // Since our nav graph doesn't pass all these as primitives in the route by default,
-            // we can use the NavController's SavedStateHandle to pass complex data or multiple fields to AddAlarmScreen / AddAlarmViewModel.
-            // A common pattern is to set it in the currentBackStackEntry before navigating:
-            navController.currentBackStackEntry?.savedStateHandle?.set("shared_name", name)
-            navController.currentBackStackEntry?.savedStateHandle?.set("shared_lat", lat)
-            navController.currentBackStackEntry?.savedStateHandle?.set("shared_lng", lng)
-            navController.currentBackStackEntry?.savedStateHandle?.set("shared_radius", radius)
-            navController.currentBackStackEntry?.savedStateHandle?.set("shared_category", category)
-
-            navController.navigate(Screen.AddAlarm.route) {
-                launchSingleTop = true
+            if (lat != null && lng != null && lat in -90.0..90.0 && lng in -180.0..180.0) {
+                if (navController.currentDestination?.route == Screen.Splash.route) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Splash.route) { inclusive = true }
+                    }
+                }
+                navController.navigate(
+                    Screen.AddAlarm.createRoute(
+                        name = name,
+                        lat = lat,
+                        lng = lng,
+                        radius = radius,
+                        category = category
+                    )
+                ) {
+                    launchSingleTop = true
+                }
             }
             // Clear the intent data so it doesn't trigger again on rotation
             intent.data = null

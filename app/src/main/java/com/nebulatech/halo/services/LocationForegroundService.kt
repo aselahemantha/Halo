@@ -18,7 +18,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.nebulatech.halo.MainActivity
 import com.nebulatech.halo.R
+import com.nebulatech.halo.domain.AlarmScheduleEvaluator
 import com.nebulatech.halo.domain.model.Alarm
+import com.nebulatech.halo.domain.model.AlarmHistory
 import com.nebulatech.halo.domain.repository.AlarmRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -52,39 +54,122 @@ class LocationForegroundService : Service() {
     private val recentlyTriggeredAlarms: MutableSet<Long> = ConcurrentHashMap.newKeySet()
     private var autoTimeoutJob: Job? = null
 
+    @Volatile
+    private var isAlarmRinging: Boolean = false
+
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannel()
     }
 
+    private fun buildPlaceholderNotification(): android.app.Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.notif_app_active))
+            .setContentText(getString(R.string.notif_app_monitoring))
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_TRIGGER_ALARM -> {
-                val alarmId = intent.getStringExtra(EXTRA_ALARM_ID)
-                if (alarmId != null) {
-                    serviceScope.launch {
-                        val alarm = alarmRepository.getAlarmById(alarmId.toLongOrNull() ?: -1)
-                        if (alarm != null) {
-                            triggerAlarm(alarm)
+                if (!isAlarmRinging) {
+                    startForeground(NOTIFICATION_ID, buildPlaceholderNotification())
+                }
+                val alarmIds = intent.getStringArrayListExtra(EXTRA_ALARM_IDS)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: listOfNotNull(intent.getStringExtra(EXTRA_ALARM_ID))
+
+                if (alarmIds.isEmpty()) {
+                    if (!isAlarmRinging) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                    return START_NOT_STICKY
+                }
+
+                serviceScope.launch {
+                    val eligibleAlarms = alarmIds
+                        .mapNotNull { id -> id.toLongOrNull()?.let { alarmRepository.getAlarmById(it) } }
+                        .filter { alarm ->
+                            alarm.isEnabled &&
+                                !recentlyTriggeredAlarms.contains(alarm.id) &&
+                                AlarmScheduleEvaluator.isWithinSchedule(alarm)
+                        }
+
+                    if (eligibleAlarms.isEmpty()) {
+                        Log.d("LocationService", "No eligible alarms for trigger (cooldown/schedule/disabled).")
+                        if (!isAlarmRinging) {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                        }
+                        return@launch
+                    }
+
+                    triggerAlarm(eligibleAlarms.first(), isSnooze = false)
+
+                    for (extraAlarm in eligibleAlarms.drop(1)) {
+                        recordCooldown(extraAlarm.id)
+                        alarmRepository.insertAlarmHistory(
+                            AlarmHistory(
+                                alarmId = extraAlarm.id,
+                                alarmName = extraAlarm.name,
+                                triggerTime = System.currentTimeMillis(),
+                                latitude = extraAlarm.latitude,
+                                longitude = extraAlarm.longitude
+                            )
+                        )
+                        if (AlarmScheduleEvaluator.shouldDisableAfterTrigger(extraAlarm)) {
+                            alarmRepository.updateAlarm(extraAlarm.copy(isEnabled = false))
+                            try {
+                                geofenceManager.removeGeofence(extraAlarm.id)
+                            } catch (e: Exception) {
+                                Log.w("LocationService", "Failed to remove geofence for ${extraAlarm.id}", e)
+                            }
                         }
                     }
                 }
             }
+            ACTION_SNOOZE_TRIGGER -> {
+                if (!isAlarmRinging) {
+                    startForeground(NOTIFICATION_ID, buildPlaceholderNotification())
+                }
+                val alarmId = intent.getStringExtra(EXTRA_ALARM_ID)
+                serviceScope.launch {
+                    val alarm = alarmId?.toLongOrNull()?.let { alarmRepository.getAlarmById(it) }
+                    if (alarm != null) {
+                        triggerAlarm(alarm, isSnooze = true)
+                    } else if (!isAlarmRinging) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
+            }
             ACTION_STOP_ALARM -> {
-                // Stop sound and vibration
+                isAlarmRinging = false
+                autoTimeoutJob?.cancel()
                 stopAlarmFeedback()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
             ACTION_SNOOZE -> {
                 val alarmId = intent.getStringExtra(EXTRA_ALARM_ID)
-                if (alarmId != null) {
-                    snoozeAlarm(alarmId)
-                }
+                isAlarmRinging = false
+                autoTimeoutJob?.cancel()
                 stopAlarmFeedback()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                serviceScope.launch {
+                    try {
+                        if (alarmId != null) {
+                            scheduleSnoozeAlarm(alarmId)
+                        }
+                    } finally {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
             }
             ACTION_TOGGLE_SOUND -> {
                 toggleSound()
@@ -96,126 +181,89 @@ class LocationForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun triggerAlarm(alarm: Alarm) {
-        // Prevent re-triggering within cooldown
-        if (recentlyTriggeredAlarms.contains(alarm.id)) {
-            Log.d("LocationService", "Alarm ${alarm.name} recently triggered. Skipping.")
-            return
-        }
-
-        // Schedule Logic Check
-        val calendar = Calendar.getInstance()
-        val currentDayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
-        val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
-        val currentMinute = calendar.get(Calendar.MINUTE)
-        val currentMinutesSinceMidnight = currentHour * 60 + currentMinute
-
-        // 1. Check Day of Week
-        if (alarm.daysOfWeek.isNotEmpty() && !alarm.daysOfWeek.contains(currentDayOfWeek)) {
-            Log.d("LocationService", "Alarm ${alarm.name} schedule mismatch (Day of week). Skipping.")
-            return
-        }
-
-        // 2. Check Time Window
-        if (alarm.startTimeHour != null && alarm.startTimeMinute != null && alarm.endTimeHour != null && alarm.endTimeMinute != null) {
-            val startMinutesSinceMidnight = alarm.startTimeHour * 60 + alarm.startTimeMinute
-            val endMinutesSinceMidnight = alarm.endTimeHour * 60 + alarm.endTimeMinute
-            
-            val isWithinWindow = if (startMinutesSinceMidnight <= endMinutesSinceMidnight) {
-                // Normal window (e.g., 8:00 AM to 5:00 PM)
-                currentMinutesSinceMidnight in startMinutesSinceMidnight..endMinutesSinceMidnight
-            } else {
-                // Overnight window (e.g., 10:00 PM to 6:00 AM)
-                currentMinutesSinceMidnight >= startMinutesSinceMidnight || currentMinutesSinceMidnight <= endMinutesSinceMidnight
-            }
-
-            if (!isWithinWindow) {
-                Log.d("LocationService", "Alarm ${alarm.name} schedule mismatch (Time window). Skipping.")
-                return
-            }
-        }
-
-        // --- Execute Trigger ---
-
-        Log.d("LocationService", "Triggering alarm: ${alarm.name}")
+    private fun recordCooldown(alarmId: Long) {
+        recentlyTriggeredAlarms.add(alarmId)
         serviceScope.launch {
-            recentlyTriggeredAlarms.add(alarm.id)
-            launch {
-                delay(ALARM_COOLDOWN_MILLIS)
-                recentlyTriggeredAlarms.remove(alarm.id)
-            }
+            delay(ALARM_COOLDOWN_MILLIS)
+            recentlyTriggeredAlarms.remove(alarmId)
+        }
+    }
 
-            val alarmName = alarm.name.ifBlank { getString(R.string.notif_location_reached) }
+    private suspend fun triggerAlarm(alarm: Alarm, isSnooze: Boolean) {
+        isAlarmRinging = true
 
-            // Full Screen Intent — use alarm ID as request code to avoid collisions
-            val fullScreenIntent = Intent(this@LocationForegroundService, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                putExtra("navigate_to", "trigger_screen")
-                putExtra("alarm_id", alarm.id.toString())
-            }
-            val fullScreenPendingIntent = PendingIntent.getActivity(
-                this@LocationForegroundService, 
-                REQUEST_CODE_FULLSCREEN_BASE + alarm.id.toInt(), 
-                fullScreenIntent, 
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        if (!isSnooze) {
+            recordCooldown(alarm.id)
+        }
 
-            // Stop intent — use a distinct fixed request code
-            val stopIntent = Intent(this@LocationForegroundService, LocationForegroundService::class.java).apply {
-                action = ACTION_STOP_ALARM
-            }
-            val stopPendingIntent = PendingIntent.getService(
-                this@LocationForegroundService,
-                REQUEST_CODE_STOP,
-                stopIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        Log.d("LocationService", "Triggering alarm: ${alarm.name} (snooze=$isSnooze)")
+        val alarmName = alarm.name.ifBlank { getString(R.string.notif_location_reached) }
 
-            // Build notification with generic background text
-            val notificationBuilder = NotificationCompat.Builder(this@LocationForegroundService, CHANNEL_ID)
-                .setContentTitle(getString(R.string.notif_app_active))
-                .setContentText(getString(R.string.notif_app_monitoring))
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentIntent(fullScreenPendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_HIGH) // Keep high for full-screen intent
-                .setCategory(NotificationCompat.CATEGORY_SERVICE)
-                .setAutoCancel(true)
-                // Removed redundant actions as they are in the full-screen UI
+        // Full Screen Intent — use alarm ID as request code to avoid collisions
+        val fullScreenIntent = Intent(this@LocationForegroundService, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            putExtra("navigate_to", "trigger_screen")
+            putExtra("alarm_id", alarm.id.toString())
+        }
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            this@LocationForegroundService,
+            REQUEST_CODE_FULLSCREEN_BASE + alarm.id.toInt(),
+            fullScreenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
-            // Only set fullScreenIntent if the permission is granted (Android 14+).
-            // Otherwise, the high-priority heads-up notification serves as fallback.
-            val canUseFullScreen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                notificationManager.canUseFullScreenIntent()
-            } else {
-                true
-            }
+        // Stop intent — use a distinct fixed request code
+        val stopIntent = Intent(this@LocationForegroundService, LocationForegroundService::class.java).apply {
+            action = ACTION_STOP_ALARM
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this@LocationForegroundService,
+            REQUEST_CODE_STOP,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
-            if (canUseFullScreen) {
-                notificationBuilder.setFullScreenIntent(fullScreenPendingIntent, true)
-            }
+        val notificationBuilder = NotificationCompat.Builder(this@LocationForegroundService, CHANNEL_ID)
+            .setContentTitle(alarmName)
+            .setContentText(getString(R.string.notif_destination_reached))
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentIntent(fullScreenPendingIntent)
+            .addAction(0, getString(R.string.notif_end_alarm), stopPendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
 
-            val notification = notificationBuilder.build()
-            startForeground(NOTIFICATION_ID, notification)
-            
-            // Explicitly start the activity for popup
-            try {
-                startActivity(fullScreenIntent)
-            } catch (e: Exception) {
-                Log.w("LocationService", "Could not start trigger activity", e)
-            }
-            
-            // Determine sound to play
-            val soundUri = if (!alarm.soundUri.isNullOrEmpty()) {
-                android.net.Uri.parse(alarm.soundUri)
-            } else {
-                // Fallback to global preference
-                val (globalUriString, _) = userPreferencesRepository.alarmSound.first()
-                if (globalUriString.isNotEmpty()) android.net.Uri.parse(globalUriString) 
-                else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            }
+        val canUseFullScreen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            notificationManager.canUseFullScreenIntent()
+        } else {
+            true
+        }
 
-            // Log the trigger history
-            val history = com.nebulatech.halo.domain.model.AlarmHistory(
+        if (canUseFullScreen) {
+            notificationBuilder.setFullScreenIntent(fullScreenPendingIntent, true)
+        }
+
+        val notification = notificationBuilder.build()
+        startForeground(NOTIFICATION_ID, notification)
+
+        // Explicitly start the activity for popup
+        try {
+            startActivity(fullScreenIntent)
+        } catch (e: Exception) {
+            Log.w("LocationService", "Could not start trigger activity", e)
+        }
+
+        // Determine sound to play
+        val soundUri = if (!alarm.soundUri.isNullOrEmpty()) {
+            android.net.Uri.parse(alarm.soundUri)
+        } else {
+            val (globalUriString, _) = userPreferencesRepository.alarmSound.first()
+            if (globalUriString.isNotEmpty()) android.net.Uri.parse(globalUriString)
+            else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        }
+
+        if (!isSnooze) {
+            val history = AlarmHistory(
                 alarmId = alarm.id,
                 alarmName = alarm.name,
                 triggerTime = System.currentTimeMillis(),
@@ -224,26 +272,40 @@ class LocationForegroundService : Service() {
             )
             alarmRepository.insertAlarmHistory(history)
 
-            // Disable the alarm and remove geofence since it was triggered
-            val updatedAlarm = alarm.copy(isEnabled = false)
-            alarmRepository.updateAlarm(updatedAlarm)
-            geofenceManager.removeGeofence(alarm.id)
-
-            playAlarmSound(soundUri)
-            vibrate()
-
-            // Auto-timeout: stop sound and vibration after 5 minutes to prevent battery drain
-            autoTimeoutJob?.cancel()
-            autoTimeoutJob = launch {
-                delay(ALARM_AUTO_TIMEOUT_MILLIS)
-                Log.d("LocationService", "Auto-timeout reached, stopping alarm feedback")
-                stopAlarmFeedback()
+            if (AlarmScheduleEvaluator.shouldDisableAfterTrigger(alarm)) {
+                val updatedAlarm = alarm.copy(isEnabled = false)
+                alarmRepository.updateAlarm(updatedAlarm)
+                try {
+                    geofenceManager.removeGeofence(alarm.id)
+                } catch (e: Exception) {
+                    Log.w("LocationService", "Failed to remove geofence for ${alarm.id}", e)
+                }
             }
+        }
+
+        playAlarmSound(soundUri)
+        vibrate()
+
+        // Auto-timeout: stop sound and vibration after 5 minutes to prevent battery drain
+        autoTimeoutJob?.cancel()
+        autoTimeoutJob = serviceScope.launch {
+            delay(ALARM_AUTO_TIMEOUT_MILLIS)
+            Log.d("LocationService", "Auto-timeout reached, stopping alarm feedback")
+            isAlarmRinging = false
+            stopAlarmFeedback()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
     }
 
     private fun playAlarmSound(alert: android.net.Uri) {
         try {
+            mediaPlayer?.let { existing ->
+                if (existing.isPlaying) {
+                    existing.stop()
+                }
+                existing.release()
+            }
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(applicationContext, alert)
                 setAudioAttributes(
@@ -280,43 +342,44 @@ class LocationForegroundService : Service() {
         }
     }
 
-    private fun snoozeAlarm(alarmId: String) {
-        serviceScope.launch {
-            val snoozeMinutes = userPreferencesRepository.snoozeDuration.first()
-            val triggerTime = System.currentTimeMillis() + snoozeMinutes * 60 * 1000
+    private suspend fun scheduleSnoozeAlarm(alarmId: String) {
+        val snoozeMinutes = userPreferencesRepository.snoozeDuration.first()
+        val triggerTime = System.currentTimeMillis() + snoozeMinutes * 60_000L
 
-            val alarmManager = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-            val intent = Intent(this@LocationForegroundService, com.nebulatech.halo.receivers.SnoozeReceiver::class.java).apply {
-                putExtra(EXTRA_ALARM_ID, alarmId)
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                this@LocationForegroundService,
-                alarmId.hashCode(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        alarmId.toLongOrNull()?.let { recentlyTriggeredAlarms.remove(it) }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                     alarmManager.setExactAndAllowWhileIdle(
-                        android.app.AlarmManager.RTC_WAKEUP,
-                        triggerTime,
-                        pendingIntent
-                    )
-                } else {
-                     alarmManager.setAndAllowWhileIdle(
-                        android.app.AlarmManager.RTC_WAKEUP,
-                        triggerTime,
-                        pendingIntent
-                    )
-                }
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        val intent = Intent(this@LocationForegroundService, com.nebulatech.halo.receivers.SnoozeReceiver::class.java).apply {
+            putExtra(EXTRA_ALARM_ID, alarmId)
+        }
+        val requestCode = REQUEST_CODE_SNOOZE_BASE + (alarmId.toLongOrNull()?.toInt() ?: alarmId.hashCode())
+        val pendingIntent = PendingIntent.getBroadcast(
+            this@LocationForegroundService,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    android.app.AlarmManager.RTC_WAKEUP,
+                    triggerTime,
+                    pendingIntent
+                )
             } else {
-                 alarmManager.setExactAndAllowWhileIdle(
+                alarmManager.setAndAllowWhileIdle(
                     android.app.AlarmManager.RTC_WAKEUP,
                     triggerTime,
                     pendingIntent
                 )
             }
+        } else {
+            alarmManager.setExactAndAllowWhileIdle(
+                android.app.AlarmManager.RTC_WAKEUP,
+                triggerTime,
+                pendingIntent
+            )
         }
     }
 
@@ -379,11 +442,13 @@ class LocationForegroundService : Service() {
         const val ALARM_COOLDOWN_MILLIS = 300_000L // 5 minutes
         const val ALARM_AUTO_TIMEOUT_MILLIS = 300_000L // 5 minutes — auto-stop sound/vibration
         const val ACTION_TRIGGER_ALARM = "ACTION_TRIGGER_ALARM"
+        const val ACTION_SNOOZE_TRIGGER = "ACTION_SNOOZE_TRIGGER"
         const val ACTION_STOP_ALARM = "ACTION_STOP_ALARM"
         const val ACTION_SNOOZE = "ACTION_SNOOZE"
         const val ACTION_TOGGLE_SOUND = "ACTION_TOGGLE_SOUND"
         const val ACTION_TOGGLE_VIBRATION = "ACTION_TOGGLE_VIBRATION"
         const val EXTRA_ALARM_ID = "EXTRA_ALARM_ID"
+        const val EXTRA_ALARM_IDS = "EXTRA_ALARM_IDS"
         const val CHANNEL_ID = "halo_alarm_channel"
         const val NOTIFICATION_ID = 1
         // Unique PendingIntent request codes to avoid collisions

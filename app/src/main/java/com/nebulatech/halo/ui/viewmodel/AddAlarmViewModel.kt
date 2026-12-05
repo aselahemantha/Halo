@@ -38,6 +38,8 @@ class AddAlarmViewModel @Inject constructor(
     private val _editingAlarmId = MutableStateFlow<Long?>(null)
     val editingAlarmId: StateFlow<Long?> = _editingAlarmId.asStateFlow()
 
+    private var editingCreatedDate: Long? = null
+
     private val _category = MutableStateFlow("General")
     val category: StateFlow<String> = _category.asStateFlow()
 
@@ -106,17 +108,19 @@ class AddAlarmViewModel @Inject constructor(
             _editingAlarmId.value = alarmId
             loadAlarmData(alarmId)
         } else {
-            // Check for shared parameters from deep link
+            // Check for shared parameters from deep link (passed as optional query args)
             val sharedName = savedStateHandle.get<String>("shared_name")
-            val sharedLat = savedStateHandle.get<Double>("shared_lat")
-            val sharedLng = savedStateHandle.get<Double>("shared_lng")
-            val sharedRadius = savedStateHandle.get<Double>("shared_radius")
+            val sharedLat = savedStateHandle.get<String>("shared_lat")?.toDoubleOrNull()
+            val sharedLng = savedStateHandle.get<String>("shared_lng")?.toDoubleOrNull()
+            val sharedRadius = savedStateHandle.get<String>("shared_radius")?.toDoubleOrNull()
             val sharedCat = savedStateHandle.get<String>("shared_category")
 
-            if (sharedName != null && sharedLat != null && sharedLng != null) {
-                _locationName.value = sharedName
+            if (sharedLat != null && sharedLng != null && sharedLat in -90.0..90.0 && sharedLng in -180.0..180.0) {
+                if (!sharedName.isNullOrBlank()) {
+                    _locationName.value = sharedName
+                }
                 _selectedLocation.value = LatLng(sharedLat, sharedLng)
-                _radius.value = sharedRadius ?: 800.0
+                _radius.value = (sharedRadius ?: 800.0).coerceIn(100.0, 5000.0)
                 _category.value = sharedCat ?: "General"
             }
 
@@ -135,6 +139,7 @@ class AddAlarmViewModel @Inject constructor(
         viewModelScope.launch {
             val alarm = repository.getAlarmById(alarmId)
             if (alarm != null) {
+                editingCreatedDate = alarm.createdDate
                 _selectedLocation.value = LatLng(alarm.latitude, alarm.longitude)
                 _radius.value = alarm.radius
                 _locationName.value = alarm.name
@@ -294,6 +299,7 @@ class AddAlarmViewModel @Inject constructor(
                 radius = _radius.value,
                 name = name,
                 isEnabled = true,
+                createdDate = editingCreatedDate ?: System.currentTimeMillis(),
                 soundUri = _alertSoundUri.value,
                 soundTitle = _alertSound.value,
                 category = _category.value,
@@ -308,22 +314,18 @@ class AddAlarmViewModel @Inject constructor(
             
             if (isEdit) {
                 repository.updateAlarm(alarm)
-                geofenceManager.addGeofence(alarm)
-                // Hardcoded: Trigger alarm immediately for test
-                val intent = android.content.Intent(context, com.nebulatech.halo.services.LocationForegroundService::class.java).apply {
-                    action = com.nebulatech.halo.services.LocationForegroundService.ACTION_TRIGGER_ALARM
-                    putExtra(com.nebulatech.halo.services.LocationForegroundService.EXTRA_ALARM_ID, alarmId.toString())
+                try {
+                    geofenceManager.addGeofence(alarm)
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-                context.startForegroundService(intent)
             } else {
                 val newId = repository.insertAlarm(alarm)
-                geofenceManager.addGeofence(alarm.copy(id = newId))
-                // Hardcoded: Trigger alarm immediately for test
-                val intent = android.content.Intent(context, com.nebulatech.halo.services.LocationForegroundService::class.java).apply {
-                    action = com.nebulatech.halo.services.LocationForegroundService.ACTION_TRIGGER_ALARM
-                    putExtra(com.nebulatech.halo.services.LocationForegroundService.EXTRA_ALARM_ID, newId.toString())
+                try {
+                    geofenceManager.addGeofence(alarm.copy(id = newId))
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-                context.startForegroundService(intent)
             }
 
             onSuccess()

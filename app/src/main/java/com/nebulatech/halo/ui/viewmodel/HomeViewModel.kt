@@ -166,24 +166,6 @@ class HomeViewModel
 
         init {
             refreshLocation()
-            checkForUpdates()
-        }
-
-        private fun checkForUpdates() {
-            viewModelScope.launch {
-                // Mocked latest version for testing. Current version is 8.
-                val latestVersionCode = 9
-                val currentVersionCode = BuildConfig.VERSION_CODE
-                
-                val lastPromptedVersion = userPreferencesRepository.lastPromptedVersionCode.first()
-                
-                if (latestVersionCode > currentVersionCode && latestVersionCode > lastPromptedVersion) {
-                    _updateInfo.value = UpdateInfo(
-                        latestVersion = latestVersionCode,
-                        isUpdateAvailable = true
-                    )
-                }
-            }
         }
 
         fun onUpdatePromptDismissed() {

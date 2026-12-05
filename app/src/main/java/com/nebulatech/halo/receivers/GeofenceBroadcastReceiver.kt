@@ -31,14 +31,15 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
             geofenceTransition == Geofence.GEOFENCE_TRANSITION_EXIT ||
             geofenceTransition == Geofence.GEOFENCE_TRANSITION_DWELL) {
             val triggeringGeofences = geofencingEvent.triggeringGeofences
-            if (triggeringGeofences != null && triggeringGeofences.isNotEmpty()) {
-                val alarmId = triggeringGeofences[0].requestId
-                Log.d("GeofenceReceiver", "Geofence triggered for alarm ID: $alarmId")
-                
+            if (!triggeringGeofences.isNullOrEmpty()) {
+                val alarmIds = ArrayList(triggeringGeofences.map { it.requestId })
+                Log.d("GeofenceReceiver", "Geofence triggered for alarm IDs: $alarmIds")
+
                 // Start Foreground Service to handle the alarm (sound, notification, UI)
                 val serviceIntent = Intent(context, LocationForegroundService::class.java).apply {
                     action = LocationForegroundService.ACTION_TRIGGER_ALARM
-                    putExtra(LocationForegroundService.EXTRA_ALARM_ID, alarmId)
+                    putStringArrayListExtra(LocationForegroundService.EXTRA_ALARM_IDS, alarmIds)
+                    putExtra(LocationForegroundService.EXTRA_ALARM_ID, alarmIds.first())
                 }
                 context.startForegroundService(serviceIntent)
             }

@@ -11,9 +11,9 @@ class SnoozeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getStringExtra(LocationForegroundService.EXTRA_ALARM_ID) ?: return
 
-        // Trigger the alarm again
+        // Trigger the alarm again via dedicated snooze action
         val serviceIntent = Intent(context, LocationForegroundService::class.java).apply {
-            action = LocationForegroundService.ACTION_TRIGGER_ALARM
+            action = LocationForegroundService.ACTION_SNOOZE_TRIGGER
             putExtra(LocationForegroundService.EXTRA_ALARM_ID, alarmId)
         }
         
